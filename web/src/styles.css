@@ -60,9 +60,78 @@ p { text-wrap: pretty; }
 }
 .brand { display: flex; align-items: center; gap: 0.8rem; }
 .brand-copy { display: flex; flex-direction: column; gap: 0.05rem; line-height: 1.25; }
-.truck { width: min(240px, 46vw); height: auto; display: block; }
+.truck { width: min(240px, 70%); height: auto; display: block; margin-inline: auto; }
 .truck .zone { opacity: 0.55; }
 .truck .zone.lit { stroke: #e2a84b; stroke-width: 3; opacity: 1; }
+
+.vehicle-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(11rem, 0.7fr);
+  gap: 0.5rem 1.25rem;
+  align-items: end;
+  margin-bottom: 1.25rem;
+}
+.vehicle-stage {
+  position: relative;
+  min-height: 8rem;
+}
+.vehicle-stage img {
+  width: 100%;
+  height: auto;
+  display: block;
+  mask-image: radial-gradient(ellipse 78% 72% at 50% 56%, #000 46%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 56%, #000 46%, transparent 78%);
+}
+.vehicle-stage::after {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: 14%;
+  bottom: 8%;
+  height: 14%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55), transparent 72%);
+  filter: blur(8px);
+  pointer-events: none;
+  z-index: 0;
+}
+.vehicle-stage picture, .vehicle-stage .truck { position: relative; z-index: 1; }
+.hotspot {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+.hotspot-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: rgba(243, 240, 230, 0.35);
+  box-shadow: 0 0 0 4px rgba(243, 240, 230, 0.08);
+}
+.hotspot-label {
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  opacity: 0;
+  background: rgba(18, 20, 15, 0.72);
+  border-radius: 999px;
+  padding: 0.15rem 0.45rem;
+}
+.hotspot.lit { color: var(--ink); }
+.hotspot.lit .hotspot-dot {
+  background: var(--amber);
+  box-shadow: 0 0 0 5px rgba(226, 168, 75, 0.28);
+}
+.hotspot.lit .hotspot-label { opacity: 1; }
+.vehicle-meta h2 { margin: 0 0 0.2rem; font-size: 1.7rem; }
+.vehicle-meta p { margin: 0.15rem 0; color: var(--muted); }
+.vehicle-meta .pill { margin-top: 0.7rem; }
+@media (max-width: 800px) {
+  .vehicle-card { grid-template-columns: 1fr; align-items: start; }
+  .vehicle-meta h2 { font-size: 1.4rem; }
+}
 .brand strong { font-size: 1.05rem; }
 .brand span, .muted { color: var(--muted); }
 .pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }

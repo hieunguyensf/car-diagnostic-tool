@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, connectLive } from "./api";
 import { Gauge } from "./Gauge";
-import { Maverick } from "./Maverick";
+import { activeHotspots } from "./hotspots";
 import { useGarage } from "./store";
+import { VehicleCard, type VehicleImage } from "./VehicleCard";
 import { formatDistance, formatMpg, type UnitPrefs } from "./units";
 
 function openDialog(id: string) {
@@ -89,7 +90,6 @@ function Topbar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <Maverick color={truck.color} lit={truck.lit} title={truck.title} />
         <div className="brand-copy">
           <strong>{truck.title}</strong>
           <span>{truck.subtitle}</span>
@@ -112,40 +112,62 @@ function Topbar() {
   );
 }
 
-function useTruck(): { color: string; title: string; subtitle: string; lit: Array<"engine" | "wheels" | "battery"> } {
-  const [truck, setTruck] = useState({
+type Truck = {
+  color: string;
+  title: string;
+  subtitle: string;
+  image: VehicleImage | null;
+  lit: string[];
+};
+
+function useTruck(): Truck {
+  const [truck, setTruck] = useState<Truck>({
     color: "#1B4E8C",
     title: "2024 Maverick hybrid",
-    subtitle: "Atlas Blue Metallic",
-    lit: [] as Array<"engine" | "wheels" | "battery">,
+    subtitle: "Atlas Blue Metallic · 2.5L hybrid",
+    image: null,
+    lit: [],
   });
   const notice = useGarage((s) => s.notice);
   useEffect(() => {
-    void api<{ vehicle: { name?: string; appearance?: { paint_hex?: string; paint_name?: string }; powertrain?: { hybrid?: boolean } } }>(
-      "/api/vehicle",
-    ).then((body) => {
-      const paint = body.vehicle.appearance?.paint_hex ?? "#1B4E8C";
-      const hybrid = body.vehicle.powertrain?.hybrid !== false;
-      setTruck((prev) => ({
-        ...prev,
+    void Promise.all([
+      api<{
+        vehicle: {
+          name?: string;
+          appearance?: { paint_hex?: string; paint_name?: string };
+          powertrain?: { hybrid?: boolean };
+          image?: VehicleImage | null;
+        };
+      }>("/api/vehicle"),
+      api<{ items: { category?: string; status?: string }[] }>("/api/maintenance"),
+      api<{ codes: { code?: string }[] }>("/api/dtc"),
+    ]).then(([vehicleBody, maintenanceBody, dtcBody]) => {
+      const vehicle = vehicleBody.vehicle;
+      const paint = vehicle.appearance?.paint_hex ?? "#1B4E8C";
+      const hybrid = vehicle.powertrain?.hybrid !== false;
+      const paintName = vehicle.appearance?.paint_name ?? "Atlas Blue Metallic";
+      const categories = maintenanceBody.items
+        .filter((item) => item.status === "due" || item.status === "due_soon" || item.status === "overdue")
+        .map((item) => item.category ?? "")
+        .filter(Boolean);
+      const codes = dtcBody.codes.map((row) => row.code ?? "").filter(Boolean);
+      const hotspots = vehicle.image?.hotspots ?? [];
+      setTruck({
         color: paint,
-        title: body.vehicle.name ?? prev.title,
-        subtitle: `${body.vehicle.appearance?.paint_name ?? "Atlas Blue Metallic"}${hybrid ? " · 2.5L hybrid" : ""}`,
-      }));
-    });
-    void api<{ items: { category?: string; status?: string }[] }>("/api/maintenance").then((body) => {
-      const lit: Array<"engine" | "wheels" | "battery"> = [];
-      for (const item of body.items) {
-        if (item.status !== "due" && item.status !== "due_soon" && item.status !== "overdue") continue;
-        if (item.category === "tires") lit.push("wheels");
-        if (item.category === "engine" || item.category === "cooling") lit.push("engine");
-      }
-      setTruck((prev) => ({ ...prev, lit }));
+        title: vehicle.name ?? "2024 Maverick hybrid",
+        subtitle: hybrid ? `${paintName} · 2.5L hybrid` : paintName,
+        image: vehicle.image ?? null,
+        lit: activeHotspots(hotspots, { categories, text: "", codes }),
+      });
     });
   }, []);
-  const lit = notice?.toLowerCase().includes("coolant") ? [...truck.lit, "engine" as const] : truck.lit;
-  const battery = notice?.toLowerCase().includes("voltage") ? [...lit, "battery" as const] : lit;
-  return { ...truck, lit: battery };
+  const lit = activeHotspots(truck.image?.hotspots ?? [], {
+    categories: [],
+    text: notice ?? "",
+    codes: [],
+  });
+  const merged = [...new Set([...truck.lit, ...lit])];
+  return { ...truck, lit: merged };
 }
 
 function DrivingNotice() {
@@ -208,6 +230,8 @@ function economyLine(
 
 function Dashboard() {
   const now = useNow();
+  const truck = useTruck();
+  const connection = useGarage((s) => s.connection);
   const pids = useGarage((s) => s.pids);
   const live = useGarage((s) => s.live);
   const history = useGarage((s) => s.history);
@@ -218,6 +242,15 @@ function Dashboard() {
   const rest = pids.filter((pid) => !HERO.some(([key]) => key === pid.key) && pid.in_catalog);
   return (
     <section aria-labelledby="dash-title">
+      <VehicleCard
+        title={truck.title}
+        subtitle={truck.subtitle}
+        connection={connection}
+        connected={connection === "CAR_CONNECTED"}
+        color={truck.color}
+        image={truck.image}
+        lit={truck.lit}
+      />
       <h1 id="dash-title">Dashboard</h1>
       {notice && (
         <p className="banner warn" role="status">

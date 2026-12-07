@@ -23,7 +23,9 @@ Tires, 2024 Maverick order guide (Ford Media, 02/01/24): XL and XLT P225/65R17, 
 
 https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2024/order-guides/2024_Ford_Maverick_Order_Guide.pdf
 
-Atlas Blue Metallic (order code B3) is a 2024 color in that guide. Area 51 and Alto Blue were dropped for 2024. The illustration hex `#1B4E8C` is an approximation for the drawing, not a Ford color chip.
+Atlas Blue Metallic (order code B3) is a 2024 color in that guide. Area 51 and Alto Blue were dropped for 2024. The hex `#1B4E8C` is an approximation for the generic drawing, not a Ford color chip.
+
+The dashboard hero is an AI-generated front three-quarter render of a Maverick in Atlas Blue, chosen by Hieu for personal use in this app. It is not a Ford photograph and not a license to the marks visible in the render. The files are `web/public/vehicles/maverick/` (WebP and JPEG at 640, 960, and 1280). A profile with no `image` falls back to the generic SVG.
 
 The owner's manual does not name the diagnostic bus. The simulator uses ISO 15765-4 CAN, 11-bit, 500 kbit/s (python-OBD protocol id 6), which is the usual US light-duty setting for this era. Only standard Mode 01 reads, plus Mode 03/07/09. No Ford-specific PIDs.
 

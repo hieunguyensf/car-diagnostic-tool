@@ -50,6 +50,28 @@ appearance:
   paint_code: B3
   paint_hex: "#1B4E8C"
 
+# Hero image: AI-generated render for personal use. Not a Ford photograph.
+# Files live in web/public/vehicles/maverick/ (WebP plus JPEG fallback).
+image:
+  alt: "2024 Maverick in Atlas Blue, front three-quarter"
+  note: "AI-generated render for personal use. Not a Ford photograph."
+  jpeg: /vehicles/maverick/atlas-blue-1280.jpg
+  webp: /vehicles/maverick/atlas-blue-1280.webp
+  width: 1280
+  height: 720
+  sources:
+    - {src: /vehicles/maverick/atlas-blue-640.webp, width: 640}
+    - {src: /vehicles/maverick/atlas-blue-960.webp, width: 960}
+    - {src: /vehicles/maverick/atlas-blue-1280.webp, width: 1280}
+  jpeg_sources:
+    - {src: /vehicles/maverick/atlas-blue-640.jpg, width: 640}
+    - {src: /vehicles/maverick/atlas-blue-960.jpg, width: 960}
+    - {src: /vehicles/maverick/atlas-blue-1280.jpg, width: 1280}
+  hotspots:
+    - {id: engine, label: Engine bay, x: 78, y: 42, watches: [engine, cooling]}
+    - {id: wheel, label: Front wheel, x: 64, y: 75, watches: [tires]}
+    - {id: battery, label: Hybrid battery, x: 50, y: 70, watches: [battery, electrical]}
+
 variants:
   hybrid:
     vehicle:

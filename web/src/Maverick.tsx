@@ -1,4 +1,4 @@
-/** Original side-view illustration of a compact crew-cab pickup. Not a Ford asset. */
+/** Generic pickup drawing used only when a vehicle profile has no image. Not a Ford asset. */
 
 type Zone = "engine" | "wheels" | "battery";
 

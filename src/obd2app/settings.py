@@ -253,6 +253,35 @@ class MaintenanceItemSpec(BaseModel):
     notes: str | None = None
 
 
+class HotspotSpec(BaseModel):
+    """Percent position on the vehicle image. ``watches`` names maintenance categories."""
+
+    id: str
+    label: str
+    x: float = Field(ge=0, le=100)
+    y: float = Field(ge=0, le=100)
+    watches: list[str] = Field(default_factory=list)
+
+
+class ImageSourceSpec(BaseModel):
+    src: str
+    width: int
+
+
+class VehicleImageSpec(BaseModel):
+    """Hero photo. Paths are site URLs, not filesystem paths."""
+
+    alt: str
+    jpeg: str
+    webp: str | None = None
+    width: int = 1280
+    height: int = 720
+    sources: list[ImageSourceSpec] = Field(default_factory=list)
+    jpeg_sources: list[ImageSourceSpec] = Field(default_factory=list)
+    hotspots: list[HotspotSpec] = Field(default_factory=list)
+    note: str | None = None
+
+
 class AppearanceSpec(BaseModel):
     """Paint is an approximation for the illustration. Ford does not publish sRGB values."""
 
@@ -296,6 +325,7 @@ class VehicleProfile(BaseModel):
     service_manual: ServiceManualSpec = Field(default_factory=ServiceManualSpec)
     maintenance: list[MaintenanceItemSpec] = Field(default_factory=list)
     appearance: AppearanceSpec = Field(default_factory=AppearanceSpec)
+    image: VehicleImageSpec | None = None
     powertrain: PowertrainSpec = Field(default_factory=PowertrainSpec)
 
     @model_validator(mode="after")
@@ -436,6 +466,8 @@ def _select_variant(raw: dict[str, object], variant: str | None) -> dict[str, ob
     vehicle = dict(chosen["vehicle"])
     if "appearance" in raw and "appearance" not in vehicle:
         vehicle["appearance"] = raw["appearance"]
+    if "image" in raw and "image" not in vehicle:
+        vehicle["image"] = raw["image"]
     return {"vehicle": vehicle}
 
 

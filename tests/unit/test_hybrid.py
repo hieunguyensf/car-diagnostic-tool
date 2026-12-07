@@ -16,6 +16,11 @@ def test_default_profile_is_the_hybrid(monkeypatch) -> None:
     assert vehicle.fuel.tank_gal == 13.8
     assert vehicle.engine.displacement_l == 2.49
     assert vehicle.appearance.paint_code == "B3"
+    assert vehicle.image is not None
+    assert vehicle.image.jpeg.endswith("atlas-blue-1280.jpg")
+    assert vehicle.image.webp is not None and vehicle.image.webp.endswith(".webp")
+    assert {spot.id for spot in vehicle.image.hotspots} == {"engine", "wheel", "battery"}
+    assert "personal use" in (vehicle.image.note or "")
     assert vehicle.tires.current.size == "225/65R17"
     oil = next(item for item in vehicle.maintenance if item.name == "Engine oil & filter")
     assert oil.interval_miles == 10000
