@@ -39,12 +39,23 @@ export function formatValue(key: string, value: number | null, units: UnitPrefs)
       return `${Math.round(value).toLocaleString("en-US")} rpm`;
     case "FUEL_RATE":
       return units.volume === "gal" ? `${(value / L_PER_GAL).toFixed(2)} gal/h` : `${value.toFixed(2)} L/h`;
+    case "RUN_TIME": {
+      const total = Math.max(0, Math.round(value));
+      const minutes = Math.floor(total / 60);
+      const seconds = total % 60;
+      if (minutes <= 0) return `${seconds} s`;
+      return `${minutes} min ${seconds.toString().padStart(2, "0")} s`;
+    }
+    case "TIMING_ADVANCE":
+      return `${value.toFixed(1)}°`;
     default:
       if (key.includes("VOLTAGE") || key === "O2_B1S1" || key === "ELM_VOLTAGE") return `${value.toFixed(1)} V`;
       if (key.includes("TRIM") || key.endsWith("_POS") || key === "ENGINE_LOAD" || key === "FUEL_LEVEL") {
         return `${value.toFixed(0)} %`;
       }
       if (key === "MAF") return `${value.toFixed(1)} g/s`;
+      if (key.startsWith("DISTANCE") || key === "ODOMETER") return formatDistance(value, units);
+      if (key.includes("WARMUP")) return `${Math.round(value)}`;
       return `${value.toFixed(1)}`;
   }
 }
@@ -68,6 +79,19 @@ export function formatMpg(mpg: number | null, units: UnitPrefs): string {
     return `${lPer100.toFixed(1)} L/100km`;
   }
   return `${mpg.toFixed(1)} mpg`;
+}
+
+export function formatAge(ageS: number): string {
+  const seconds = Math.max(0, Math.round(ageS));
+  if (seconds < 90) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} min`;
+}
+
+export function gaugeStatus(hasValue: boolean, stale: boolean, ageS: number): string {
+  if (!hasValue) return "no data";
+  if (!stale) return "live";
+  return `stale · last updated ${formatAge(ageS)} ago`;
 }
 
 export function isStale(ageS: number, periodS: number | null): boolean {

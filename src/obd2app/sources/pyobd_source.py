@@ -242,40 +242,27 @@ class PyObdSource:
         if self._conn is None:
             return StatusSnapshot(False, 0, "", {})
         response = self._conn.query(obd.commands.STATUS)
-        if response.is_null():
+        if response.is_null() or response.value is None:
             return StatusSnapshot(False, 0, "", {})
         value = response.value
-        monitors: dict[str, MonitorBit] = {}
-        for name in (
-            "MISFIRE_MONITORING",
-            "FUEL_SYSTEM_MONITORING",
-            "COMPONENT_MONITORING",
-            "CATALYST_MONITORING",
-            "HEATED_CATALYST_MONITORING",
-            "EVAPORATIVE_SYSTEM_MONITORING",
-            "SECONDARY_AIR_SYSTEM_MONITORING",
-            "OXYGEN_SENSOR_MONITORING",
-            "OXYGEN_SENSOR_HEATER_MONITORING",
-            "EGR_VVT_SYSTEM_MONITORING",
-            "NMHC_CATALYST_MONITORING",
-            "NOX_SCR_AFTERTREATMENT_MONITORING",
-            "BOOST_PRESSURE_MONITORING",
-            "EXHAUST_GAS_SENSOR_MONITORING",
-            "PM_FILTER_MONITORING",
-        ):
-            test = getattr(value, name, None)
-            if test is None:
-                continue
-            monitors[name] = MonitorBit(bool(test.available), bool(test.complete))
+        monitors = monitors_from_status(value)
+        drive: dict[str, MonitorBit] | None = None
+        if any(spec.key == "STATUS_DRIVE_CYCLE" for spec in self.supported()):
+            cycle = self._conn.query(obd.commands.STATUS_DRIVE_CYCLE)
+            if not cycle.is_null() and cycle.value is not None:
+                parsed = monitors_from_status(cycle.value)
+                if parsed:
+                    drive = parsed
         warm = self.query("WARMUPS_SINCE_DTC_CLEAR")
         dist = self.query("DISTANCE_SINCE_DTC_CLEAR")
         return StatusSnapshot(
-            mil=bool(value.MIL),
-            dtc_count=int(value.DTC_count),
-            ignition_type=str(value.ignition_type),
+            mil=bool(getattr(value, "MIL", False)),
+            dtc_count=int(getattr(value, "DTC_count", 0) or 0),
+            ignition_type=str(getattr(value, "ignition_type", "") or ""),
             monitors=monitors,
             warmups_since_clear=int(warm.value) if isinstance(warm.value, int | float) else None,
             km_since_clear=float(dist.value) if isinstance(dist.value, int | float) else None,
+            drive_cycle=drive,
         )
 
     def read_dtcs(self, kind: str) -> list[DtcRaw]:
@@ -336,6 +323,36 @@ class PyObdSource:
     def scan_ports(self) -> list[str]:
         found = obd.scan_serial()
         return [str(port) for port in found]
+
+
+def monitors_from_status(value: object) -> dict[str, MonitorBit]:
+    """Mode 01 PID 01 / 41 bits for this ignition type.
+
+    python-OBD pre-fills every monitor name with an unavailable placeholder,
+    including the diesel set on a gasoline truck. An all-unavailable object is
+    "no data", not a table of unsupported tests. When at least one monitor is
+    supported, the unsupported ones in the same ignition set stay in the table.
+    """
+    ignition = str(getattr(value, "ignition_type", "") or "")
+    if ignition == "compression":
+        names = [name for name in (*obd.codes.BASE_TESTS, *obd.codes.COMPRESSION_TESTS) if name]
+    else:
+        names = [name for name in (*obd.codes.BASE_TESTS, *obd.codes.SPARK_TESTS) if name]
+    found: dict[str, MonitorBit] = {}
+    any_available = False
+    for name in names:
+        test = getattr(value, name, None)
+        if test is None:
+            continue
+        available = getattr(test, "available", None)
+        complete = getattr(test, "complete", None)
+        if not isinstance(available, bool) or not isinstance(complete, bool):
+            continue
+        found[name] = MonitorBit(available, complete)
+        any_available = any_available or available
+    if not any_available:
+        return {}
+    return found
 
 
 def _canonicalize(key: str, value: object) -> float | str | bool | None:

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, connectLive } from "./api";
 import { Gauge } from "./Gauge";
 import { activeHotspots } from "./hotspots";
@@ -43,13 +43,7 @@ export function App() {
         Skip to content
       </a>
       <Topbar />
-      <nav className="nav" aria-label="Primary">
-        {NAV.map(([id, label]) => (
-          <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}>
-            {label}
-          </a>
-        ))}
-      </nav>
+      <PrimaryNav page={page} />
       <main id="content" className="page" tabIndex={-1}>
         <DrivingNotice />
         {page === "dashboard" && <Dashboard />}
@@ -61,6 +55,55 @@ export function App() {
         {page === "settings" && <Settings />}
       </main>
     </div>
+  );
+}
+
+function PrimaryNav({ page }: { page: Page }) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const nav = el.getBoundingClientRect();
+      let clipLeft = 0;
+      let clipRight = 0;
+      for (const link of el.querySelectorAll("a")) {
+        const box = link.getBoundingClientRect();
+        if (box.left < nav.left - 0.5 && box.right > nav.left) {
+          clipLeft = Math.max(clipLeft, box.right - nav.left);
+        }
+        if (box.right > nav.right + 0.5 && box.left < nav.right) {
+          clipRight = Math.max(clipRight, nav.right - box.left);
+        }
+      }
+      el.style.setProperty("--clip-left", `${clipLeft}px`);
+      el.style.setProperty("--clip-right", `${clipRight}px`);
+      const fade =
+        clipLeft > 0 && clipRight > 0 ? "both" : clipLeft > 0 ? "left" : clipRight > 0 ? "right" : "none";
+      el.dataset.fade = fade;
+    };
+    const current = el.querySelector('[aria-current="page"]');
+    if (current instanceof HTMLElement) {
+      const max = el.scrollWidth - el.clientWidth;
+      const center = current.offsetLeft + current.offsetWidth / 2 - el.clientWidth / 2;
+      el.scrollLeft = Math.max(0, Math.min(max, center));
+    }
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [page]);
+  return (
+    <nav ref={ref} className="nav" aria-label="Primary">
+      {NAV.map(([id, label]) => (
+        <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}>
+          {label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -373,8 +416,13 @@ function Diagnostics() {
   const stored = (report?.stored as Record<string, unknown>[] | undefined) ?? [];
   const pending = (report?.pending as Record<string, unknown>[] | undefined) ?? [];
   const mil = report?.mil === true;
-  const monitors = (ready?.monitors as Record<string, { available: boolean; complete: boolean }> | undefined) ?? {};
-  const verdict = ready?.verdict as { wording?: string; reference?: string } | null;
+  const monitors =
+    (ready?.monitors as
+      | Record<string, { available: boolean; complete: boolean; label?: string; drive_complete?: boolean | null }>
+      | undefined) ?? {};
+  const verdict = ready?.verdict as { wording?: string; summary?: string; reference?: string; verdict?: string } | null;
+  const monitorRows = Object.entries(monitors);
+  const showDrive = monitorRows.some(([, bit]) => typeof bit.drive_complete === "boolean");
   return (
     <section>
       <h1>Diagnostics</h1>
@@ -406,34 +454,55 @@ function Diagnostics() {
       {verdict && (
         <article className="card">
           <h2>Readiness</h2>
-          <p>{verdict.wording}</p>
-          {verdict.reference && (
-            <p>
-              <a href={verdict.reference}>California BAR readiness reference</a>
-            </p>
-          )}
-          <table>
-            <caption>Monitor status</caption>
-            <thead>
-              <tr>
-                <th scope="col">Monitor</th>
-                <th scope="col">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(monitors).map(([name, bit]) => (
-                <tr key={name}>
-                  <th scope="row">{name.replaceAll("_", " ").toLowerCase()}</th>
-                  <td>{!bit.available ? "n/a" : bit.complete ? "ready" : "not ready"}</td>
+          <p>{verdict.summary || verdict.wording}</p>
+          {monitorRows.length > 0 && (
+            <table>
+              <caption>Emissions self-checks</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Check</th>
+                  <th scope="col">Since codes cleared</th>
+                  {showDrive && <th scope="col">This drive</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {monitorRows.map(([name, bit]) => (
+                  <tr key={name}>
+                    <th scope="row">{bit.label || name.replaceAll("_", " ").toLowerCase()}</th>
+                    <td>{monitorState(bit.available, bit.complete)}</td>
+                    {showDrive && (
+                      <td>
+                        {typeof bit.drive_complete === "boolean"
+                          ? monitorState(bit.available, bit.drive_complete)
+                          : "—"}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {verdict.wording && verdict.summary && verdict.wording !== verdict.summary && (
+            <details>
+              <summary>Details</summary>
+              <p>{verdict.wording}</p>
+              {verdict.reference && (
+                <p>
+                  <a href={verdict.reference}>California inspection rule reference</a>
+                </p>
+              )}
+            </details>
+          )}
         </article>
       )}
       <ClearDialog />
     </section>
   );
+}
+
+function monitorState(available: boolean, complete: boolean): string {
+  if (!available) return "Not supported";
+  return complete ? "Done" : "Not done";
 }
 
 function CodeCard({ code, kind }: { code: Record<string, unknown>; kind: string }) {
@@ -640,7 +709,7 @@ function Manual() {
             setViewer({
               page: Number(hit.page_start) || 1,
               heading: String(hit.heading || "Section"),
-              zoom: 1.5,
+              zoom: 1,
             })
           }
         >
@@ -736,11 +805,14 @@ function PageDialog({
           Close
         </button>
       </div>
-      <img
-        className="page-view"
-        alt={`Manual page ${viewer.page}`}
-        src={`/api/manual/${manualId}/page/${viewer.page}.png?scale=${viewer.zoom}`}
-      />
+      <div className="page-scroll">
+        <img
+          className="page-view"
+          alt={`Manual page ${viewer.page}`}
+          src={`/api/manual/${manualId}/page/${viewer.page}.png?scale=2`}
+          style={{ width: `${viewer.zoom * 100}%` }}
+        />
+      </div>
     </dialog>
   );
 }

@@ -619,6 +619,7 @@ def manual_file(request: Request, manual_id: int) -> FileResponse:
         str(row["file_path"]),
         media_type="application/pdf",
         filename=str(row["title"] or "manual") + ".pdf",
+        content_disposition_type="inline",
     )
 
 

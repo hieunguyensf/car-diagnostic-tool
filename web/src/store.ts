@@ -2,6 +2,13 @@ import { create } from "zustand";
 import { DEFAULT_UNITS, type UnitPrefs } from "./units";
 
 export type LiveItem = { k: string; v: number | string | boolean | null; t: number };
+
+export type SampleMsg = {
+  k: string;
+  v: number | string | boolean | null;
+  ok?: boolean;
+  t?: number;
+};
 export type PidMeta = {
   key: string;
   name: string;
@@ -77,17 +84,8 @@ export const useGarage = create<State>((set) => ({
         return { pids: message.supported as PidMeta[] };
       }
       if (type === "samples" && Array.isArray(message.items)) {
-        const live = { ...state.live };
-        const history = { ...state.history };
         const now = Number(message.t ?? Date.now());
-        for (const item of message.items as { k: string; v: number | string | boolean | null }[]) {
-          live[item.k] = { k: item.k, v: item.v, t: now };
-          if (typeof item.v === "number") {
-            const prev = history[item.k] ?? [];
-            history[item.k] = [...prev, item.v].slice(-40);
-          }
-        }
-        return { live, history };
+        return applySamples(state.live, state.history, message.items as SampleMsg[], now);
       }
       if (type === "derived") {
         return {
@@ -117,4 +115,33 @@ export const useGarage = create<State>((set) => ({
 
 function num(value: unknown): number | null {
   return typeof value === "number" ? value : null;
+}
+
+function sampleTime(t: number | undefined, fallback: number): number {
+  if (typeof t !== "number" || !Number.isFinite(t)) return fallback;
+  return t < 10_000_000_000 ? t * 1000 : t;
+}
+
+/** A failed read keeps the last good value. "no data" is only for a PID that has never succeeded. */
+export function applySamples(
+  live: Record<string, LiveItem>,
+  history: Record<string, number[]>,
+  items: SampleMsg[],
+  fallbackT: number,
+): { live: Record<string, LiveItem>; history: Record<string, number[]> } {
+  const nextLive = { ...live };
+  const nextHistory = { ...history };
+  for (const item of items) {
+    const failed = item.ok === false || item.v == null;
+    if (failed) continue;
+    const prev = nextLive[item.k];
+    const t = sampleTime(item.t, fallbackT);
+    const changed = prev == null || prev.t !== t || prev.v !== item.v;
+    nextLive[item.k] = { k: item.k, v: item.v, t };
+    if (changed && typeof item.v === "number") {
+      const prevHist = nextHistory[item.k] ?? [];
+      nextHistory[item.k] = [...prevHist, item.v].slice(-40);
+    }
+  }
+  return { live: nextLive, history: nextHistory };
 }

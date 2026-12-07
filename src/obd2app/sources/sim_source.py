@@ -405,6 +405,7 @@ class SimSource:
             monitors=monitors,
             warmups_since_clear=0 if self.scenario == "readiness_incomplete" else 12,
             km_since_clear=0.0 if self.scenario == "readiness_incomplete" else 340.0,
+            drive_cycle=dict(monitors),
         )
 
     def read_dtcs(self, kind: str) -> list[DtcRaw]:

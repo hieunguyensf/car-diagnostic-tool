@@ -24,7 +24,7 @@ from obd2app.services.manual.dtc_links import links_for
 from obd2app.services.manual.dtc_links import pin as pin_link
 from obd2app.services.manual.index import ManualIndex
 from obd2app.services.odometer import OdometerService
-from obd2app.services.readiness import evaluate
+from obd2app.services.readiness import MONITOR_LABELS, evaluate
 from obd2app.settings import AppConfig, VehicleProfile, data_dir
 from obd2app.sources.base import DtcRaw, Sample, StatusSnapshot
 from obd2app.sources.ble_bridge import SocketBridge
@@ -406,7 +406,7 @@ class Session:
             self._watch_trip_end()
 
     def _on_sample(self, sample: Sample) -> None:
-        self.latest[sample.key] = sample
+        publish = remember_sample(self.latest, sample)
         self.fuel.observe(sample)
         if self._capture is not None and self._capture_t0 is not None:
             self._capture.sample(sample.t_mono - self._capture_t0, sample)
@@ -433,9 +433,15 @@ class Session:
                 sample.key, float(value) if value is not None else None, sample.ok, sample.t_mono
             ):
                 self._hint(hint)
-        self._batch.append(
-            {"k": sample.key, "v": sample.value if sample.ok else None, "ok": sample.ok}
-        )
+        if publish:
+            self._batch.append(
+                {
+                    "k": sample.key,
+                    "v": sample.value,
+                    "ok": True,
+                    "t": _sample_ms(sample),
+                }
+            )
         self._maybe_store(sample)
 
     def _rate(self) -> tuple[float | None, str]:
@@ -557,10 +563,11 @@ class Session:
     def _flush_ws(self) -> None:
         if not self._batch:
             return
-        items = self._batch
         self._batch = []
         self._last_ws = self.clock.monotonic()
-        self._publish({"type": "samples", "t": epoch_ms(self.clock), "items": items})
+        # Full last-good snapshot, not a delta. A phone that drops a socket
+        # message, or reconnects, still has every PID that has ever succeeded.
+        self._publish({"type": "samples", "t": epoch_ms(self.clock), "items": self._live_items()})
 
     def derived_view(self) -> dict[str, object]:
         """Current trip/economy message. Sent on publish and to each new socket."""
@@ -677,17 +684,30 @@ class Session:
     def latest_view(self) -> dict[str, object]:
         items = []
         for key, sample in self.latest.items():
+            if key in _NOT_A_GAUGE or not sample.ok or sample.value is None:
+                continue
             items.append(
                 {
                     "key": key,
-                    "value": sample.value if sample.ok else None,
+                    "value": sample.value,
                     "unit": sample.unit,
-                    "ok": sample.ok,
-                    "t": sample.t_wall,
+                    "ok": True,
+                    "t": _sample_ms(sample),
                     "reason": sample.reason,
                 }
             )
         return {"items": items}
+
+    def _live_items(self) -> list[dict[str, object]]:
+        raw = self.latest_view().get("items")
+        if not isinstance(raw, list):
+            return []
+        items: list[dict[str, object]] = []
+        for row in raw:
+            if not isinstance(row, dict):
+                continue
+            items.append({"k": row["key"], "v": row["value"], "ok": True, "t": row["t"]})
+        return items
 
     def set_mode(
         self, mode: str, scenario: str | None = None, file: str | None = None
@@ -864,8 +884,15 @@ class Session:
     def readiness(self, refresh: bool = False) -> dict[str, object]:
         if refresh and self.scheduler is not None:
             status = self.scheduler.enqueue("read_status")
-            if isinstance(status, StatusSnapshot):
+            if isinstance(status, StatusSnapshot) and _worth_saving(status):
                 self._save_readiness(status)
+            elif isinstance(status, StatusSnapshot):
+                existing = self.db.query_one(
+                    "SELECT id FROM readiness_snapshots WHERE vehicle_id=? LIMIT 1",
+                    (self.vehicle_id,),
+                )
+                if existing is None:
+                    self._save_readiness(status)
         row = self.db.query_one(
             "SELECT * FROM readiness_snapshots WHERE vehicle_id=? ORDER BY ts DESC LIMIT 1",
             (self.vehicle_id,),
@@ -893,8 +920,14 @@ class Session:
         }
 
     def _save_readiness(self, status: StatusSnapshot) -> None:
+        drive = status.drive_cycle or {}
         monitors = {
-            name: {"available": bit.available, "complete": bit.complete, "label": name}
+            name: {
+                "available": bit.available,
+                "complete": bit.complete,
+                "label": MONITOR_LABELS.get(name, name.replace("_", " ").title()),
+                "drive_complete": drive[name].complete if name in drive else None,
+            }
             for name, bit in status.monitors.items()
         }
         verdict = evaluate(
@@ -920,6 +953,7 @@ class Session:
                     {
                         "verdict": verdict.verdict,
                         "wording": verdict.wording,
+                        "summary": verdict.summary,
                         "incomplete": list(verdict.incomplete),
                         "reference": verdict.reference,
                         "rule_set": verdict.rule_set,
@@ -1031,6 +1065,34 @@ class Session:
         if self._capture is not None:
             self._capture.close()
             self._capture = None
+
+
+def remember_sample(latest: dict[str, Sample], sample: Sample) -> bool:
+    """Keep the last good value. Return True when it should be published.
+
+    A timeout or a null read must not erase a number the gauge is already showing.
+    The first failed read is stored so callers know the PID was tried, and it is
+    not published (there is nothing to show yet).
+    """
+    previous = latest.get(sample.key)
+    if sample.ok and sample.value is not None:
+        latest[sample.key] = sample
+        return True
+    if previous is not None and previous.ok and previous.value is not None:
+        return False
+    latest[sample.key] = sample
+    return False
+
+
+def _sample_ms(sample: Sample) -> int:
+    wall = sample.t_wall
+    if wall > 10_000_000_000:
+        return int(wall)
+    return int(wall * 1000)
+
+
+def _worth_saving(status: StatusSnapshot) -> bool:
+    return any(bit.available for bit in status.monitors.values())
 
 
 def _offer(q: asyncio.Queue[dict[str, object]], message: dict[str, object]) -> None:

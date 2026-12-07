@@ -21,6 +21,22 @@ def build(path: Path = OUT, pages: int = 60) -> Path:
             pdf.set_fill_color(30, 30, 30)
             pdf.rect(20, 40, 160, 80, style="F")
             continue
+        if number == 2:
+            pdf.cell(0, 10, "CONTENTS", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(
+                0,
+                6,
+                "ABS (EATC) . . . . . . . . . . 131\n"
+                "WHEEL NUTS . . . . . . . . . . 369\n"
+                "This contents page is fictional and should not be a search hit.\n",
+            )
+            continue
+        if number == 8:
+            pdf.cell(0, 10, "E306781", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(0, 6, "Figure only. Not a procedure.\n")
+            continue
         if number == 12:
             pdf.cell(0, 10, "FRONT AXLE", new_x="LMARGIN", new_y="NEXT")
             pdf.set_font("Helvetica", size=11)
@@ -30,6 +46,37 @@ def build(path: Path = OUT, pages: int = 60) -> Path:
                 "Front axle hub nut torque specification (fictional fixture): "
                 "250 N-m (2550 kgf-cm, 184 ft-lbf). "
                 "Verify against the original manual page. This sentence is not from any factory book.",
+            )
+            continue
+        if number == 18:
+            pdf.cell(0, 10, "WARNING LAMPS AND INDICATORS", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(
+                0,
+                6,
+                "Powertrain malfunction (wrench). This warning lamp means the gasoline "
+                "powertrain needs service. It is not the lug wrench and not an interior lamp. "
+                "Fictional fixture text.\n",
+            )
+            continue
+        if number == 19:
+            pdf.cell(0, 10, "INTERIOR LAMPS", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(
+                0,
+                6,
+                "Dome light and map light. A small wrench icon is printed near the lamp switch. "
+                "Fictional fixture text.\n",
+            )
+            continue
+        if number == 22:
+            pdf.cell(0, 10, "LUG WRENCH", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            pdf.multi_cell(
+                0,
+                6,
+                "The lug wrench is stored with the jack. Use it on the wheel nuts. "
+                "Fictional fixture text.\n",
             )
             continue
         if number == 30:

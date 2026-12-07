@@ -11,13 +11,14 @@ from pathlib import Path
 
 from obd2app.core.clock import Clock, epoch_ms
 from obd2app.core.db import Database
-from obd2app.services.manual.chunk import chunk_pages, is_index_text, repair_heading
+from obd2app.services.manual.chunk import chunk_pages
 from obd2app.services.manual.extract import (
     OCR_INSTRUCTION,
     extract_pages,
     needs_ocr,
     text_page_count,
 )
+from obd2app.services.manual.rank import rank_hits, synonym_fts
 from obd2app.services.manual.search import sanitize_fts
 
 
@@ -36,11 +37,11 @@ class ManualIndex:
             "SELECT id, status FROM manuals WHERE vehicle_id=? AND sha256=?",
             (vehicle_id, digest),
         )
-        if existing and str(existing["status"]) == "ready":
-            return int(existing["id"])
         dest = self.dir / f"{digest}.pdf"
         if not dest.exists():
             shutil.copyfile(source, dest)
+        # Adding the same PDF again rebuilds chunks. Search filters also run at
+        # query time, but a re-index is what drops TOC rows already stored.
         if existing:
             manual_id = int(existing["id"])
             self.db.execute(
@@ -162,26 +163,14 @@ class ManualIndex:
         and_q, or_q = sanitize_fts(query)
         if not and_q:
             return []
-        rows = self._prefer_body(self._run_search(manual_id, and_q, limit * 4, torque_only), limit)
-        if not rows:
-            rows = self._prefer_body(
-                self._run_search(manual_id, or_q, limit * 4, torque_only), limit
-            )
-        return rows
-
-    def _prefer_body(self, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
-        """Drop table-of-contents chunks so a real section outranks the index."""
-        body: list[dict[str, object]] = []
-        index_rows: list[dict[str, object]] = []
-        for row in rows:
-            text = str(row.pop("text", "") or "")
-            row["heading"] = repair_heading(str(row.get("heading") or ""), text)
-            if is_index_text(text):
-                index_rows.append(row)
-            else:
-                body.append(row)
-        chosen = body or index_rows
-        return chosen[:limit]
+        rows = self._run_search(manual_id, and_q, limit * 8, torque_only)
+        synonym = synonym_fts(query)
+        if synonym:
+            rows.extend(self._run_search(manual_id, synonym, limit * 8, torque_only))
+        ranked = rank_hits(rows, query, limit)
+        if ranked:
+            return ranked
+        return rank_hits(self._run_search(manual_id, or_q, limit * 8, torque_only), query, limit)
 
     def _run_search(
         self, manual_id: int, match: str, limit: int, torque_only: bool

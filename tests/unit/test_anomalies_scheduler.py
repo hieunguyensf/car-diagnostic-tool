@@ -96,6 +96,38 @@ def test_slow_pid_is_polled_while_fast_pids_stay_due() -> None:
     assert "FUEL_LEVEL" in seen
 
 
+def test_secondary_pids_all_refresh_on_a_slow_link() -> None:
+    """BLE-sized round trips must still visit every displayed PID within a few minutes."""
+    clock = VirtualClock()
+
+    class _Ble(_Slow):
+        def query(self, key: str) -> Sample:
+            clock.advance(2.4)
+            return Sample(clock.monotonic(), clock.time(), key, 1.0, None, 2400.0, True)
+
+    sched = Scheduler(source=_Ble(), clock=clock, max_utilization=0.85, a_max_period_s=1.0)  # type: ignore[arg-type]
+    heroes = [
+        ("RPM", "A", True),
+        ("SPEED", "A", True),
+        ("COOLANT_TEMP", "A", True),
+        ("ENGINE_LOAD", "A", True),
+        ("FUEL_RATE", "A", True),
+        ("MAF", "B", True),
+    ]
+    slow = [(f"PID_{index}", "C", False) for index in range(16)]
+    sched.set_pids([*heroes, *slow])
+    wanted = {key for key, _tier, _required in slow}
+    seen: set[str] = set()
+    for _ in range(160):
+        sample = sched.step()
+        if sample is not None:
+            seen.add(sample.key)
+        if wanted <= seen:
+            break
+    assert wanted <= seen
+    assert clock.monotonic() < 180
+
+
 def test_scheduler_keeps_speed_and_stretches() -> None:
     clock = VirtualClock()
     source = _Slow()

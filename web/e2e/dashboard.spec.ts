@@ -17,6 +17,10 @@ test("simulator dashboard updates and codes can be read", async ({ page }) => {
   await page.getByRole("button", { name: "Read codes" }).click();
   await expect(page.getByRole("heading", { name: /P0420/ })).toBeVisible();
   await expect(page.getByText("Hints only")).toBeVisible();
+  await page.getByRole("button", { name: "Refresh readiness" }).click();
+  await expect(page.getByText(/emissions self-checks/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /Misfire/ })).toContainText("Done");
+  await expect(page.getByRole("row", { name: /Heated catalyst/ })).toContainText("Not supported");
   await page.screenshot({ path: "test-results/diagnostics.png", fullPage: true });
 });
 
@@ -65,5 +69,10 @@ test("manual search says when nothing matches and shows a hit", async ({ page })
   await page.getByRole("button", { name: /FRONT AXLE/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("img", { name: "Manual page 12" })).toBeVisible();
+  const img = page.getByRole("img", { name: "Manual page 12" });
+  const before = await img.evaluate((el) => el.getBoundingClientRect().width);
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  const after = await img.evaluate((el) => el.getBoundingClientRect().width);
+  expect(after).toBeGreaterThan(before + 20);
   await expect(page.getByRole("link", { name: "Open PDF at this page" })).toHaveAttribute("href", /#page=12/);
 });

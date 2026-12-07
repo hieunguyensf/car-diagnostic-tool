@@ -192,8 +192,33 @@ p { text-wrap: pretty; }
 .nav a[aria-current="page"] { background: var(--bg-raise); color: var(--ink); }
 @media (max-width: 800px) {
   .nav {
-    mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.75rem), transparent);
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.75rem), transparent);
+    padding-inline: max(1rem, env(safe-area-inset-left));
+    scroll-padding-inline: 0.5rem;
+  }
+  /* Hide a tab that is cut off by the edge, the whole label, so leftover letters do not peek. */
+  .nav[data-fade="right"] {
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--clip-right)), transparent calc(100% - var(--clip-right)));
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--clip-right)), transparent calc(100% - var(--clip-right)));
+  }
+  .nav[data-fade="left"] {
+    mask-image: linear-gradient(to right, transparent var(--clip-left), #000 var(--clip-left));
+    -webkit-mask-image: linear-gradient(to right, transparent var(--clip-left), #000 var(--clip-left));
+  }
+  .nav[data-fade="both"] {
+    mask-image: linear-gradient(
+      to right,
+      transparent var(--clip-left),
+      #000 var(--clip-left),
+      #000 calc(100% - var(--clip-right)),
+      transparent calc(100% - var(--clip-right))
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent var(--clip-left),
+      #000 var(--clip-left),
+      #000 calc(100% - var(--clip-right)),
+      transparent calc(100% - var(--clip-right))
+    );
   }
 }
 
@@ -252,7 +277,7 @@ progress {
 }
 .gauge.stale { opacity: 0.55; }
 .gauge header { display: flex; justify-content: space-between; gap: 0.5rem; color: var(--muted); font-size: 0.85rem; }
-.gauge header span:last-child { white-space: nowrap; }
+.gauge header span:last-child { text-align: end; }
 .gauge .readout {
   font-family: ui-monospace, "SF Mono", monospace;
   font-size: 1.7rem;
@@ -272,10 +297,24 @@ progress {
 button.card.result {
   display: block;
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   text-align: start;
   cursor: pointer;
 }
-.page-view { max-width: 100%; height: auto; background: white; }
+button.card.result strong,
+button.card.result p {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+.page-scroll {
+  overflow: auto;
+  max-height: 65vh;
+  margin-top: 0.75rem;
+  background: #111;
+}
+.page-view { display: block; width: 100%; max-width: none; height: auto; background: white; }
 dialog { max-width: min(48rem, 96vw); max-height: 90vh; overflow: auto; }
 .card, .list article, form.stack {
   background: var(--bg-raise);

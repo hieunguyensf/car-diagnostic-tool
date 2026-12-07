@@ -1,4 +1,4 @@
-import { formatDistance, formatValue, isStale, DEFAULT_UNITS } from "./units";
+import { formatDistance, formatValue, gaugeStatus, isStale, DEFAULT_UNITS } from "./units";
 
 describe("units", () => {
   it("does not render null as zero", () => {
@@ -17,8 +17,17 @@ describe("units", () => {
     expect(formatDistance(1.609344, DEFAULT_UNITS, 0)).toBe("1.0 mi");
   });
 
+  it("shows a unit for runtime", () => {
+    expect(formatValue("RUN_TIME", 58, DEFAULT_UNITS)).toBe("58 s");
+    expect(formatValue("RUN_TIME", 90, DEFAULT_UNITS)).toBe("1 min 30 s");
+    expect(formatValue("TIMING_ADVANCE", 12.5, DEFAULT_UNITS)).toBe("12.5°");
+  });
+
   it("marks a tile stale after three periods", () => {
     expect(isStale(2, 0.5)).toBe(true);
     expect(isStale(1, 0.5)).toBe(false);
+    expect(gaugeStatus(false, false, 0)).toBe("no data");
+    expect(gaugeStatus(true, true, 45)).toBe("stale · last updated 45s ago");
+    expect(gaugeStatus(true, false, 1)).toBe("live");
   });
 });

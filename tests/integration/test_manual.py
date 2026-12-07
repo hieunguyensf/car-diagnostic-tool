@@ -37,6 +37,17 @@ def test_index_search_and_png(client: TestClient, tmp_path: Path) -> None:
     page = client.get(f"/api/manual/{manual_id}/page/12.png")
     assert page.status_code == 200
     assert page.content[:8] == b"\x89PNG\r\n\x1a\n"
+    downloaded = client.get(f"/api/manual/{manual_id}/file")
+    assert downloaded.status_code == 200
+    assert "inline" in downloaded.headers.get("content-disposition", "").lower()
+    lights = client.get(f"/api/manual/{manual_id}/search", params={"q": "wrench light"}).json()
+    assert lights["results"]
+    assert "WARNING LAMPS" in str(lights["results"][0]["heading"])
+    junk = client.get(f"/api/manual/{manual_id}/search", params={"q": "EATC"}).json()
+    assert all(
+        "…" not in str(row["heading"]) and "..." not in str(row["heading"])
+        for row in junk["results"]
+    )
     codes = client.put("/api/mode", json={"mode": "sim", "scenario": "dtc_p0420"})
     assert codes.status_code == 200
     read = client.post("/api/dtc/read").json()

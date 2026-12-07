@@ -79,6 +79,13 @@ def test_readiness_1996_gas() -> None:
     unavailable = monitors["HEATED_CATALYST_MONITORING"]
     assert unavailable == (False, False)
     assert "HEATED_CATALYST_MONITORING" not in one.incomplete
+    assert "7 of" not in one.summary
+    assert "emissions self-checks" in one.summary
+    assert "likely pass an inspection" in one.summary
+    empty = evaluate(rule_set="ca_bar_2015", year=2024, fuel="gasoline", mil=False, monitors={})
+    assert empty.verdict == "no_data"
+    assert "likely OK" not in empty.summary
+    assert "No emissions self-check data" in empty.summary
 
 
 def test_maintenance_thresholds() -> None:

@@ -44,6 +44,8 @@ class StatusSnapshot:
     monitors: dict[str, MonitorBit]
     warmups_since_clear: int | None = None
     km_since_clear: float | None = None
+    # Mode 01 PID 41 (this drive cycle), when the ECU supports it.
+    drive_cycle: dict[str, MonitorBit] | None = None
 
 
 @dataclass(frozen=True)

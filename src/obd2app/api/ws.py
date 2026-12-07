@@ -28,9 +28,14 @@ async def live(ws: WebSocket) -> None:
                 "type": "samples",
                 "t": int(session.clock.time() * 1000),
                 "items": [
-                    {"k": item["key"], "v": item["value"]}
+                    {
+                        "k": item["key"],
+                        "v": item["value"],
+                        "ok": True,
+                        "t": item.get("t"),
+                    }
                     for item in items
-                    if isinstance(item, dict) and "key" in item
+                    if isinstance(item, dict) and "key" in item and item.get("value") is not None
                 ],
             }
         )

@@ -32,10 +32,11 @@ MONITOR_LABELS: dict[str, str] = {
 @dataclass(frozen=True)
 class ReadinessVerdict:
     rule_set: str
-    verdict: str  # likely_ok | likely_not_ok | not_ok | no_rule
+    verdict: str  # likely_ok | likely_not_ok | not_ok | no_rule | no_data
     wording: str
     incomplete: tuple[str, ...]
     reference: str | None
+    summary: str
 
 
 def evaluate(
@@ -51,27 +52,42 @@ def evaluate(
         name for name, (available, complete) in monitors.items() if available and not complete
     )
     disclaimer = " This does not guarantee passing an inspection."
+    available = [name for name, (flag, _complete) in monitors.items() if flag]
+    if not available and not mil and rule_set not in ("none", "custom"):
+        summary = plain_summary("no_data", monitors, mil=False)
+        return ReadinessVerdict(
+            rule_set=rule_set,
+            verdict="no_data",
+            wording=summary,
+            incomplete=(),
+            reference=None,
+            summary=summary,
+        )
     if rule_set in ("none", "custom"):
+        wording = (
+            "No inspection rule set is selected. Incomplete monitors are listed, "
+            "but this app does not assert another state's rules." + disclaimer
+        )
         return ReadinessVerdict(
             rule_set=rule_set,
             verdict="no_rule",
-            wording=(
-                "No inspection rule set is selected. Incomplete monitors are listed, "
-                "but this app does not assert another state's rules." + disclaimer
-            ),
+            wording=wording,
             incomplete=incomplete,
             reference=BAR_REFERENCE if rule_set == "custom" else None,
+            summary=plain_summary("no_rule", monitors, mil=mil),
         )
     if mil:
+        wording = (
+            "not OK. Based on the selected rule set this would likely not satisfy the "
+            "readiness part because the malfunction indicator is on." + disclaimer
+        )
         return ReadinessVerdict(
             rule_set=rule_set,
             verdict="not_ok",
-            wording=(
-                "not OK. Based on the selected rule set this would likely not satisfy the "
-                "readiness part because the malfunction indicator is on." + disclaimer
-            ),
+            wording=wording,
             incomplete=incomplete,
             reference=BAR_REFERENCE,
+            summary=plain_summary("not_ok", monitors, mil=True),
         )
     if fuel == "diesel":
         if year <= 2006:
@@ -100,4 +116,33 @@ def evaluate(
             f"readiness part ({detail})." + disclaimer
         )
         verdict = "likely_not_ok"
-    return ReadinessVerdict(rule_set, verdict, wording, incomplete, BAR_REFERENCE)
+    return ReadinessVerdict(
+        rule_set,
+        verdict,
+        wording,
+        incomplete,
+        BAR_REFERENCE,
+        plain_summary(verdict, monitors, mil=False),
+    )
+
+
+def plain_summary(verdict: str, monitors: dict[str, tuple[bool, bool]], *, mil: bool) -> str:
+    """Owner-facing sentence. The rule-set wording stays in the details disclosure."""
+    available = [complete for _name, (flag, complete) in monitors.items() if flag]
+    if not available:
+        if mil or verdict == "not_ok":
+            return (
+                "The check-engine light is on, so it would not pass an inspection. "
+                "Emissions self-check details are not available yet."
+            )
+        return "No emissions self-check data yet. Turn the ignition on and tap Refresh readiness."
+    done = sum(1 for complete in available if complete)
+    total = len(available)
+    base = f"Your truck's emissions self-checks: {done} of {total} done."
+    if mil or verdict == "not_ok":
+        return f"{base} The check-engine light is on, so it would not pass an inspection."
+    if verdict == "likely_ok":
+        return f"{base} It would likely pass an inspection."
+    if verdict == "likely_not_ok":
+        return f"{base} It might not pass an inspection yet."
+    return f"{base} No state inspection rule is selected, so this is not a pass or fail."

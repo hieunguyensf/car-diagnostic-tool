@@ -23,6 +23,7 @@ class PollPid:
     next_due: float
     rtt_ms: float = 50.0
     required: bool = False
+    last_polled: float = 0.0
 
 
 @dataclass
@@ -69,6 +70,7 @@ class Scheduler:
                     next_due=prev.next_due if prev else now,
                     rtt_ms=prev.rtt_ms if prev else 50.0,
                     required=required,
+                    last_polled=prev.last_polled if prev else 0.0,
                 )
             self.pids = keep
 
@@ -98,18 +100,23 @@ class Scheduler:
             if not self.pids:
                 return None
             now = self.clock.monotonic()
-            due = [item for item in self.pids.values() if item.next_due <= now]
+            due = [
+                item
+                for item in self.pids.values()
+                if item.next_due <= now or item.last_polled == 0.0
+            ]
             if not due:
                 return None
-            # A short BLE round-trip makes every fast PID look overdue. Give a
-            # slow PID a turn every third poll so the rest of the dashboard moves.
+            # A BLE round-trip is longer than a fast period, so every hero PID
+            # looks overdue forever. Alternate with the secondary PID that has
+            # waited the longest, or a secondary that has never been read.
             fast = [item for item in due if item.tier == "A" or item.required]
             slow = [item for item in due if item not in fast]
-            if slow and (not fast or self._since_slow >= 2):
-                pid = min(slow, key=lambda item: item.next_due)
+            if slow and (not fast or self._since_slow >= 1):
+                pid = min(slow, key=lambda item: (item.last_polled, item.next_due))
                 self._since_slow = 0
             else:
-                pid = min(fast or slow, key=lambda item: item.next_due)
+                pid = min(fast or slow, key=lambda item: (item.next_due, item.last_polled))
                 self._since_slow += 1
             key = pid.key
         sample = self.source.query(key)
@@ -118,8 +125,13 @@ class Scheduler:
             current = self.pids.get(key)
             if current is None:
                 return sample
+            polled_at = self.clock.monotonic()
             current.rtt_ms = (1 - self.ewma_alpha) * current.rtt_ms + self.ewma_alpha * rtt
-            current.next_due = max(now, current.next_due + current.period_s)
+            current.last_polled = polled_at
+            # Wait from the response, not from the request. A failed read retries
+            # soon instead of sitting out a full stretched period.
+            wait = current.period_s if sample.ok else min(8.0, current.period_s)
+            current.next_due = polled_at + wait
         if self.clock.monotonic() - self._last_balance >= 2.0:
             self.rebalance()
             self._last_balance = self.clock.monotonic()

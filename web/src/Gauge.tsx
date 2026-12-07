@@ -1,4 +1,4 @@
-import { formatValue, isStale, type UnitPrefs } from "./units";
+import { formatValue, gaugeStatus, isStale, type UnitPrefs } from "./units";
 
 type Props = {
   pid: string;
@@ -13,16 +13,16 @@ type Props = {
 };
 
 export function Gauge({ pid, label, value, updatedAt, now, periodS, history, units, big }: Props) {
-  const numeric = typeof value === "number" ? value : null;
   const ageS = updatedAt == null ? 99 : (now - updatedAt) / 1000;
   const missing = value == null;
-  const stale = !missing && numeric != null && isStale(ageS, periodS);
+  const stale = !missing && updatedAt != null && isStale(ageS, periodS);
   const prose = typeof value === "string";
   const text = typeof value === "number" ? formatValue(pid, value, units) : value == null ? "no data" : String(value);
-  const status = missing ? "no data" : stale ? `stale ${Math.round(ageS)} s` : "live";
+  const status = gaugeStatus(!missing, stale, ageS);
   const points = spark(history);
+  const className = [big ? "gauge big" : "gauge", stale ? "stale" : ""].filter(Boolean).join(" ");
   return (
-    <article className={big ? "gauge big" : "gauge"} data-testid={`gauge-${pid}`} aria-label={label}>
+    <article className={className} data-testid={`gauge-${pid}`} aria-label={label}>
       <header>
         <span>{label}</span>
         <span>{status}</span>
