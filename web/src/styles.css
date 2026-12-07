@@ -46,7 +46,12 @@ p { text-wrap: pretty; }
   overflow: hidden;
 }
 
-.shell { display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; }
+.shell {
+  display: grid;
+  /* Top bar, nav, then the page. The page takes leftover space, not the nav. */
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 100vh;
+}
 .topbar, .nav, .page { padding-inline: max(1rem, env(safe-area-inset-left)); }
 .topbar {
   display: flex;
@@ -153,8 +158,16 @@ p { text-wrap: pretty; }
 
 .nav {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  align-self: start;
+  justify-content: flex-start;
   gap: 0.35rem;
+  width: 100%;
+  height: auto;
+  block-size: fit-content;
   overflow-x: auto;
+  overflow-y: hidden;
   padding-block: 0.55rem;
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -163,7 +176,10 @@ p { text-wrap: pretty; }
   z-index: 2;
 }
 .nav a {
+  flex: 0 0 auto;
+  align-self: center;
   text-decoration: none;
+  height: auto;
   min-height: var(--target);
   display: inline-flex;
   align-items: center;

@@ -19,3 +19,26 @@ test("simulator dashboard updates and codes can be read", async ({ page }) => {
   await expect(page.getByText("Hints only")).toBeVisible();
   await page.screenshot({ path: "test-results/diagnostics.png", fullPage: true });
 });
+
+const TABS = ["Dashboard", "Trips", "Maintenance", "Diagnostics", "Manual", "Off-road", "Settings"] as const;
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`primary nav stays one row at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await page.getByRole("button", { name: "I understand" }).click();
+    const nav = page.getByRole("navigation", { name: "Primary" });
+    for (const name of TABS) {
+      await page.getByRole("link", { name, exact: true }).click();
+      const box = await nav.boundingBox();
+      expect(box?.height ?? 999).toBeLessThan(80);
+      const current = nav.getByRole("link", { name, exact: true });
+      await expect(current).toHaveAttribute("aria-current", "page");
+      const link = await current.boundingBox();
+      expect(link?.height ?? 999).toBeLessThan(64);
+    }
+  });
+}
