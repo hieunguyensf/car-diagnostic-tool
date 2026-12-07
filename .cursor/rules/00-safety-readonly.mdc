@@ -1,0 +1,9 @@
+---
+description: Read-only vehicle safety rule - always applies
+alwaysApply: true
+---
+- This app is READ-ONLY toward the vehicle. The ONLY write is OBD Mode 04 (clear DTCs), and only through `services/dtc.py::clear_dtcs`, which enforces: `safety.allow_clear_dtc`, a codes read within the last 10 minutes, not moving, and the typed confirmation payload; every attempt is audited.
+- Never add Mode 08, UDS (10/22/27/2E/31...), manufacturer-specific services, tuning, flashing, actuator tests, raw hex or raw AT passthrough, anywhere (code, API, UI, scripts, tests).
+- Only `src/obd2app/sources/pyobd_source.py` may `import obd`. Never call `connection.query(..., force=True)` outside it. python-OBD marks CLEAR_DTC as always supported - our allow-list is the only protection.
+- Any change touching `sources/allowlist.py`, `services/dtc.py` or `/api/dtc/clear` needs new/updated tests in `tests/safety/`.
+- Never invent maintenance intervals, torque values, tire pressures, DTC meanings or thresholds. Use config, the user's manual, or the OBDex dataset; tag guesses `[HEURISTIC]` in docs.

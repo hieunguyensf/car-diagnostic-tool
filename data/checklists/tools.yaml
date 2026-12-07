@@ -1,0 +1,11 @@
+name: Tools
+kind: tools
+items:
+  - {label: Basic socket set}
+  - {label: Wrenches}
+  - {label: Pliers and side cutters}
+  - {label: Screwdrivers}
+  - {label: Zip ties and tape}
+  - {label: Flashlight or headlamp}
+  - {label: Multimeter}
+  - {label: Work gloves}

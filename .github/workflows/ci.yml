@@ -1,0 +1,73 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10          # verify tag exists when copying
+      - run: uv python install ${{ matrix.python }}
+      - run: uv sync --all-extras --dev --python ${{ matrix.python }}
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy --strict src/obd2app
+      - run: uv run python -c "import sqlite3;c=sqlite3.connect(':memory:');print([r[0] for r in c.execute('pragma compile_options') if 'FTS5' in r[0]])"
+      - run: uv run pytest -q --cov=obd2app --cov-fail-under=80   # all tests run against the simulator / fake_elm327
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --run
+      - run: npm run build
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: uv sync --all-extras --dev
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npx playwright test           # config starts backend with OBD2APP_MODE=sim
+        working-directory: web
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: playwright-report, path: web/playwright-report }
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No big PDFs / data / secrets tracked
+        run: |
+          set -e
+          if git ls-files | grep -E '\.pdf$' | grep -v '^fixtures/manuals/' ; then echo "PDF tracked outside fixtures"; exit 1; fi
+          git ls-files -z | xargs -0 -I{} sh -c 'test $(wc -c < "{}") -gt 5000000 && echo "Large file: {}" && exit 1 || true'
+          if git ls-files | grep -E '^(var/|\.env$|config/config\.yaml$|config/vehicle\.yaml$)'; then echo "private file tracked"; exit 1; fi
+      - name: License policy (no AGPL PDF libs, no NC emulator as dependency)
+        run: |
+          ! grep -iE 'name = "(pymupdf|fitz|elm327-emulator)"' uv.lock

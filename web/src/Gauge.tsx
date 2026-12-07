@@ -1,0 +1,48 @@
+import { formatValue, isStale, type UnitPrefs } from "./units";
+
+type Props = {
+  pid: string;
+  label: string;
+  value: number | string | boolean | null;
+  updatedAt: number | null;
+  now: number;
+  periodS: number | null;
+  history: number[];
+  units: UnitPrefs;
+  big?: boolean;
+};
+
+export function Gauge({ pid, label, value, updatedAt, now, periodS, history, units, big }: Props) {
+  const numeric = typeof value === "number" ? value : null;
+  const ageS = updatedAt == null ? 99 : (now - updatedAt) / 1000;
+  const stale = numeric == null || isStale(ageS, periodS);
+  const prose = typeof value === "string";
+  const text = typeof value === "number" ? formatValue(pid, value, units) : value == null ? "no data" : String(value);
+  const points = spark(history);
+  return (
+    <article className={big ? "gauge big" : "gauge"} data-testid={`gauge-${pid}`} aria-label={label}>
+      <header>
+        <span>{label}</span>
+        <span>{stale ? (numeric == null ? "no data" : `stale ${Math.round(ageS)} s`) : "live"}</span>
+      </header>
+      <p className={prose ? "readout prose" : "readout"}>{text}</p>
+      <svg className="spark" viewBox="0 0 100 36" aria-hidden="true">
+        {points ? <polyline points={points} /> : null}
+      </svg>
+    </article>
+  );
+}
+
+function spark(history: number[]): string | null {
+  if (history.length < 2) return null;
+  const min = Math.min(...history);
+  const max = Math.max(...history);
+  const span = max - min || 1;
+  return history
+    .map((value, index) => {
+      const x = (index / (history.length - 1)) * 100;
+      const y = 32 - ((value - min) / span) * 28;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}

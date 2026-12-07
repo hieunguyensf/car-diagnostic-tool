@@ -1,0 +1,14 @@
+name: Recovery gear
+kind: recovery
+items:
+  - {label: Recovery strap or rope, detail: Rated for the vehicle}
+  - {label: Rated shackles}
+  - {label: Traction boards}
+  - {label: Shovel}
+  - {label: Tire repair kit}
+  - {label: Air compressor or deflator, detail: And a gauge}
+  - {label: Jack with a base plate}
+  - {label: Gloves}
+  - {label: First-aid kit}
+  - {label: Fire extinguisher}
+  - {label: Water}

@@ -1,0 +1,9 @@
+name: Spares
+kind: spares
+items:
+  - {label: Spare belts}
+  - {label: Spare hoses and clamps}
+  - {label: Spare fluids, detail: Oil, coolant, and the fluids your manual lists}
+  - {label: Fuses}
+  - {label: Bulbs}
+  - {label: Spare fuel filter, detail: Only if your manual calls for a serviceable one}

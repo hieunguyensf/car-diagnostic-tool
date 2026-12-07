@@ -1,0 +1,595 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { api, connectLive } from "./api";
+import { Gauge } from "./Gauge";
+import { useGarage } from "./store";
+import { formatDistance, formatMpg, type UnitPrefs } from "./units";
+
+function openDialog(id: string) {
+  const dialog = document.getElementById(id);
+  if (dialog instanceof HTMLDialogElement) dialog.showModal();
+}
+
+function closeDialog(id: string) {
+  const dialog = document.getElementById(id);
+  if (dialog instanceof HTMLDialogElement) dialog.close();
+}
+
+const NAV = [
+  ["dashboard", "Dashboard"],
+  ["trips", "Trips"],
+  ["maintenance", "Maintenance"],
+  ["diagnostics", "Diagnostics"],
+  ["manual", "Manual"],
+  ["offroad", "Off-road"],
+  ["settings", "Settings"],
+] as const;
+
+type Page = (typeof NAV)[number][0];
+
+export function App() {
+  const apply = useGarage((s) => s.apply);
+  const page = useHashPage();
+  useEffect(() => connectLive(apply), [apply]);
+  useEffect(() => {
+    const title = NAV.find(([id]) => id === page)?.[1] ?? "Dashboard";
+    document.title = `${title} | obd2-garage`;
+  }, [page]);
+
+  return (
+    <div className="shell">
+      <a className="skip-link" href="#content">
+        Skip to content
+      </a>
+      <Topbar />
+      <nav className="nav" aria-label="Primary">
+        {NAV.map(([id, label]) => (
+          <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      <main id="content" className="page" tabIndex={-1}>
+        <DrivingNotice />
+        {page === "dashboard" && <Dashboard />}
+        {page === "trips" && <Trips />}
+        {page === "maintenance" && <Maintenance />}
+        {page === "diagnostics" && <Diagnostics />}
+        {page === "manual" && <Manual />}
+        {page === "offroad" && <Offroad />}
+        {page === "settings" && <Settings />}
+      </main>
+    </div>
+  );
+}
+
+function useHashPage(): Page {
+  const [page, setPage] = useState<Page>(readHash());
+  useEffect(() => {
+    const onHash = () => setPage(readHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  return page;
+}
+
+function readHash(): Page {
+  const hash = location.hash.replace("#", "");
+  return NAV.some(([id]) => id === hash) ? (hash as Page) : "dashboard";
+}
+
+function Topbar() {
+  const connection = useGarage((s) => s.connection);
+  const mode = useGarage((s) => s.mode);
+  const hint = useGarage((s) => s.hint);
+  const derived = useGarage((s) => s.derived);
+  const units = useGarage((s) => s.units);
+  const ok = connection === "CAR_CONNECTED";
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <strong>obd2-garage</strong>
+        <span>{hint || "Local diagnostics. Read-only toward the car."}</span>
+      </div>
+      <div className="pills">
+        <span className={ok ? "pill ok" : "pill warn"}>
+          <span className="dot" aria-hidden="true" />
+          {connection.replaceAll("_", " ")}
+        </span>
+        <span className="pill live">{mode.toUpperCase()}</span>
+        <span className="pill odo">
+          {derived.learning
+            ? "Learning mode"
+            : `Odo ${formatDistance(derived.odometer_km_est, units, derived.uncertainty_km)}`}
+        </span>
+      </div>
+    </header>
+  );
+}
+
+function DrivingNotice() {
+  useEffect(() => {
+    const dialog = document.getElementById("drive-warning");
+    if (!(dialog instanceof HTMLDialogElement) || sessionStorage.getItem("obd2-drive-ok")) return;
+    dialog.showModal();
+    const onClose = () => sessionStorage.setItem("obd2-drive-ok", "1");
+    dialog.addEventListener("close", onClose);
+    return () => dialog.removeEventListener("close", onClose);
+  }, []);
+  return (
+    <dialog id="drive-warning" aria-labelledby="drive-title">
+      <h1 id="drive-title">Don't use this while driving</h1>
+      <p>
+        Mount the screen and let a passenger operate it. Hints are not diagnoses. Your factory
+        manual is the source of truth. The app is read-only toward the vehicle except for an
+        explicit clear-codes action.
+      </p>
+      <form method="dialog">
+        <button className="primary" value="ok">
+          I understand
+        </button>
+      </form>
+    </dialog>
+  );
+}
+
+const HERO = [
+  ["RPM", "Engine RPM"],
+  ["SPEED", "Vehicle speed"],
+  ["COOLANT_TEMP", "Coolant"],
+] as const;
+
+function useNow(): number {
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return now;
+}
+
+function Dashboard() {
+  const now = useNow();
+  const pids = useGarage((s) => s.pids);
+  const live = useGarage((s) => s.live);
+  const history = useGarage((s) => s.history);
+  const units = useGarage((s) => s.units);
+  const derived = useGarage((s) => s.derived);
+  const notice = useGarage((s) => s.notice);
+  const known = new Set(pids.map((pid) => pid.key));
+  const rest = pids.filter((pid) => !HERO.some(([key]) => key === pid.key) && pid.in_catalog);
+  return (
+    <section aria-labelledby="dash-title">
+      <h1 id="dash-title">Dashboard</h1>
+      {notice && (
+        <p className="banner warn" role="status">
+          {notice}. Worth checking in the manual. This is a hint, not a failed part.
+        </p>
+      )}
+      <div className="hero">
+        {HERO.map(([key, label]) => (
+          <Gauge
+            key={key}
+            big
+            pid={key}
+            label={known.has(key) || live[key] ? label : `${label} (not supported)`}
+            value={live[key]?.v ?? null}
+            updatedAt={live[key]?.t ?? null}
+            now={now}
+            periodS={pids.find((pid) => pid.key === key)?.period_s ?? 0.5}
+            history={history[key] ?? []}
+            units={units}
+          />
+        ))}
+      </div>
+      <p className="banner">
+        Trip {formatDistance(derived.trip_km, units)} ·{" "}
+        {derived.mpg_trip == null
+          ? "fuel economy unavailable"
+          : `${formatMpg(derived.mpg_trip, units)} (${derived.mpg_method ?? "estimate"}, ${derived.confidence ?? "low"})`}
+        {derived.learning ? " · enter an odometer in Settings to leave learning mode" : ""}
+      </p>
+      <div className="grid">
+        {rest.map((pid) => (
+          <Gauge
+            key={pid.key}
+            pid={pid.key}
+            label={pid.name}
+            value={live[pid.key]?.v ?? null}
+            updatedAt={live[pid.key]?.t ?? null}
+            now={now}
+            periodS={pid.period_s}
+            history={history[pid.key] ?? []}
+            units={units}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Trips() {
+  const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  useEffect(() => {
+    void api<{ trips: Record<string, unknown>[] }>("/api/trips").then((body) => setRows(body.trips));
+  }, []);
+  return (
+    <section>
+      <h1>Trips</h1>
+      <p className="footer-note">Simulated and replay trips stay out of lifetime stats unless you say so.</p>
+      {rows.length === 0 && <p>No trips yet. The current drive appears after the engine is seen running.</p>}
+      {rows.map((trip) => (
+        <article className="card" key={String(trip.id)}>
+          <strong>Trip {String(trip.id)}</strong>
+          <p>
+            {String(trip.data_source)} · {Number(trip.distance_km ?? 0).toFixed(2)} km · status {String(trip.status)}
+          </p>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function Maintenance() {
+  const [items, setItems] = useState<Record<string, unknown>[]>([]);
+  const load = () => {
+    void api<{ items: Record<string, unknown>[] }>("/api/maintenance").then((body) => setItems(body.items));
+  };
+  useEffect(load, []);
+  return (
+    <section>
+      <h1>Maintenance</h1>
+      <p className="footer-note">Intervals stay blank until you copy them from your manual. The app does not suggest them.</p>
+      {items.map((item) => (
+        <article className="card" key={String(item.id)}>
+          <div className="row">
+            <strong>{String(item.name)}</strong>
+            <span className={`status-${String(item.status)}`}>{String(item.status).replaceAll("_", " ")}</span>
+          </div>
+          {item.status === "manual_only" && <p>Add an interval from your manual.</p>}
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function Diagnostics() {
+  const [report, setReport] = useState<Record<string, unknown> | null>(null);
+  const [ready, setReady] = useState<Record<string, unknown> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function readCodes() {
+    setError(null);
+    try {
+      setReport(await api("/api/dtc/read", { method: "POST" }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Read failed");
+    }
+  }
+  async function refreshReady() {
+    setReady(await api("/api/readiness/refresh", { method: "POST" }));
+  }
+  const stored = (report?.stored as Record<string, unknown>[] | undefined) ?? [];
+  const monitors = (ready?.monitors as Record<string, { available: boolean; complete: boolean }> | undefined) ?? {};
+  const verdict = ready?.verdict as { wording?: string; reference?: string } | null;
+  return (
+    <section>
+      <h1>Diagnostics</h1>
+      <div className="row">
+        <button className="primary" type="button" onClick={() => void readCodes()}>
+          Read codes
+        </button>
+        <button type="button" onClick={() => void refreshReady()}>
+          Refresh readiness
+        </button>
+        <button type="button" onClick={() => openDialog("clear-codes")}>
+          Clear codes…
+        </button>
+      </div>
+      {error && (
+        <p className="banner warn" role="alert">
+          {error}
+        </p>
+      )}
+      {stored.map((code) => (
+        <article className="card" key={String(code.code)}>
+          <h2>
+            {String(code.code)} {code.title ? String(code.title) : "Manufacturer-specific or unlisted"}
+          </h2>
+          <p>{code.description ? String(code.description) : "Search your manual for this code."}</p>
+          <p className="footer-note">Hints only — your factory manual is the source of truth.</p>
+        </article>
+      ))}
+      {verdict && (
+        <article className="card">
+          <h2>Readiness</h2>
+          <p>{verdict.wording}</p>
+          {verdict.reference && (
+            <p>
+              <a href={verdict.reference}>California BAR readiness reference</a>
+            </p>
+          )}
+          <table>
+            <caption>Monitor status</caption>
+            <thead>
+              <tr>
+                <th scope="col">Monitor</th>
+                <th scope="col">State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(monitors).map(([name, bit]) => (
+                <tr key={name}>
+                  <th scope="row">{name.replaceAll("_", " ").toLowerCase()}</th>
+                  <td>{!bit.available ? "n/a" : bit.complete ? "ready" : "not ready"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </article>
+      )}
+      <ClearDialog />
+    </section>
+  );
+}
+
+function ClearDialog() {
+  const [message, setMessage] = useState<string | null>(null);
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    try {
+      await api("/api/dtc/clear", {
+        method: "POST",
+        body: JSON.stringify({
+          confirm_text: String(data.get("confirm_text") ?? ""),
+          acknowledge_readiness_reset: data.get("acknowledge_readiness_reset") === "on",
+          acknowledge_freeze_frame_loss: data.get("acknowledge_freeze_frame_loss") === "on",
+        }),
+      });
+      setMessage("Codes cleared. Readiness monitors were reset.");
+      form.closest("dialog")?.close();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Clear failed");
+    }
+  }
+  return (
+    <dialog id="clear-codes" aria-labelledby="clear-title">
+      <h1 id="clear-title">Clear trouble codes</h1>
+      <p>
+        Clearing codes also resets all emissions readiness monitors and erases freeze-frame data.
+        The vehicle will not pass a readiness check until the monitors complete again. It does not
+        fix the underlying problem and the code may return.
+      </p>
+      <form onSubmit={(event) => void onSubmit(event)}>
+        <label>
+          <input type="checkbox" name="acknowledge_readiness_reset" /> I understand readiness monitors will reset
+        </label>
+        <label>
+          <input type="checkbox" name="acknowledge_freeze_frame_loss" /> I understand freeze-frame data will be erased
+        </label>
+        <label htmlFor="confirm_text">
+          Type CLEAR
+          <input id="confirm_text" name="confirm_text" autoComplete="off" autoCapitalize="characters" />
+        </label>
+        {message && <p role="alert">{message}</p>}
+        <div className="row">
+          <button type="button" onClick={() => closeDialog("clear-codes")} autoFocus>
+            Cancel
+          </button>
+          <button className="danger" type="submit">
+            Clear codes
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function Manual() {
+  const [q, setQ] = useState("hub nut torque");
+  const [manualId, setManualId] = useState<number | null>(null);
+  const [results, setResults] = useState<Record<string, unknown>[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void api<{ manuals: { id: number; status: string }[] }>("/api/manual").then((body) => {
+      const ready = body.manuals.find((item) => item.status === "ready");
+      if (ready) setManualId(ready.id);
+    });
+  }, []);
+  async function upload(file: File) {
+    const body = new FormData();
+    body.append("file", file);
+    const response = await fetch("/api/manual", { method: "POST", body });
+    const payload = (await response.json()) as { id?: number; error?: { message?: string } };
+    if (!response.ok || !payload.id) {
+      setNote(payload.error?.message ?? "Upload failed");
+      return;
+    }
+    setManualId(payload.id);
+    setNote("Indexing…");
+    for (let i = 0; i < 40; i += 1) {
+      const status = await api<{ status: string; error?: string }>(`/api/manual/${payload.id}/status`);
+      if (status.status === "ready") {
+        setNote("Indexed.");
+        return;
+      }
+      if (status.status === "needs_ocr" || status.status === "error") {
+        setNote(status.error ?? status.status);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+  async function search(event: FormEvent) {
+    event.preventDefault();
+    if (!manualId) return;
+    const body = await api<{ results: Record<string, unknown>[] }>(
+      `/api/manual/${manualId}/search?q=${encodeURIComponent(q)}`,
+    );
+    setResults(body.results);
+  }
+  return (
+    <section>
+      <h1>Service manual</h1>
+      <p className="footer-note">Your PDF stays on this machine. Verify every hit against the original page.</p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem("pdf");
+          const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined;
+          if (file) void upload(file);
+        }}
+      >
+        <label htmlFor="pdf">
+          Add a PDF
+          <input id="pdf" name="pdf" type="file" accept="application/pdf" />
+        </label>
+        <button type="submit">Index PDF</button>
+      </form>
+      {note && <p role="status">{note}</p>}
+      <search>
+        <form onSubmit={(event) => void search(event)} aria-labelledby="search-title">
+          <h2 id="search-title">Search</h2>
+          <label htmlFor="q">
+            Query
+            <input id="q" value={q} onChange={(event) => setQ(event.target.value)} />
+          </label>
+          <button type="submit" disabled={manualId == null}>
+            Search
+          </button>
+        </form>
+      </search>
+      {results.map((hit) => (
+        <article className="card" key={String(hit.chunk_id)}>
+          <strong>{String(hit.heading || "Section")}</strong>
+          <p>
+            pages {String(hit.page_start)}–{String(hit.page_end)}
+          </p>
+          <Snippet html={String(hit.snippet_html ?? "")} />
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function Snippet({ html }: { html: string }) {
+  const bold = html.split(/(<\/?b>)/g);
+  const nodes: { text: string; strong: boolean }[] = [];
+  let strong = false;
+  for (const part of bold) {
+    if (part === "<b>") {
+      strong = true;
+      continue;
+    }
+    if (part === "</b>") {
+      strong = false;
+      continue;
+    }
+    nodes.push({ text: part, strong });
+  }
+  return (
+    <p>
+      {nodes.map((part, index) =>
+        part.strong ? <strong key={index}>{part.text}</strong> : <span key={index}>{part.text}</span>,
+      )}
+    </p>
+  );
+}
+
+function Offroad() {
+  const [lists, setLists] = useState<Record<string, unknown>[]>([]);
+  useEffect(() => {
+    void api<{ checklists: Record<string, unknown>[] }>("/api/checklists").then((body) => setLists(body.checklists));
+  }, []);
+  return (
+    <section>
+      <h1>Off-road</h1>
+      <p className="footer-note">Starter lists only. Edit them for your vehicle. No pressures are recommended.</p>
+      {lists.map((list) => (
+        <article className="card" key={String(list.id)}>
+          <h2>{String(list.name)}</h2>
+          <ul>
+            {((list.items as { id: number; label: string }[]) ?? []).map((item) => (
+              <li key={item.id}>{item.label}</li>
+            ))}
+          </ul>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function Settings() {
+  const units = useGarage((s) => s.units);
+  const setUnits = useGarage((s) => s.setUnits);
+  const [message, setMessage] = useState<string | null>(null);
+  async function saveUnits(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const next: UnitPrefs = {
+      distance: String(data.get("distance")) as UnitPrefs["distance"],
+      speed: String(data.get("speed")) as UnitPrefs["speed"],
+      volume: units.volume,
+      temp: String(data.get("temp")) as UnitPrefs["temp"],
+      pressure: units.pressure,
+      economy: units.economy,
+    };
+    await api("/api/settings", { method: "PUT", body: JSON.stringify({ units: next }) });
+    setUnits(next);
+    setMessage("Units saved.");
+  }
+  async function anchor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await api("/api/odometer/anchor", {
+      method: "POST",
+      body: JSON.stringify({ miles: Number(data.get("miles")), source: "initial" }),
+    });
+    setMessage("Odometer anchor saved. Future distance is added to it.");
+  }
+  return (
+    <section>
+      <h1>Settings</h1>
+      <p className="footer-note">
+        On a Mac with an OBDLink EX, install the FTDI VCP driver, then choose the usbserial port. Bluetooth
+        serial on macOS is unreliable; USB is the path this app expects.
+      </p>
+      {message && <p role="status">{message}</p>}
+      <form className="stack" onSubmit={(event) => void saveUnits(event)}>
+        <h2>Units</h2>
+        <label htmlFor="distance">
+          Distance
+          <select id="distance" name="distance" defaultValue={units.distance}>
+            <option value="mi">Miles</option>
+            <option value="km">Kilometres</option>
+          </select>
+        </label>
+        <label htmlFor="speed">
+          Speed
+          <select id="speed" name="speed" defaultValue={units.speed}>
+            <option value="mph">mph</option>
+            <option value="kph">km/h</option>
+          </select>
+        </label>
+        <label htmlFor="temp">
+          Temperature
+          <select id="temp" name="temp" defaultValue={units.temp}>
+            <option value="F">Fahrenheit</option>
+            <option value="C">Celsius</option>
+          </select>
+        </label>
+        <button type="submit">Save units</button>
+      </form>
+      <form className="stack" onSubmit={(event) => void anchor(event)}>
+        <h2>Odometer anchor</h2>
+        <label htmlFor="miles">
+          Current odometer (miles)
+          <input id="miles" name="miles" inputMode="decimal" required />
+        </label>
+        <button type="submit">Save anchor</button>
+      </form>
+    </section>
+  );
+}

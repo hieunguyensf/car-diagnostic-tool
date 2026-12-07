@@ -1,0 +1,7 @@
+OBDex generic DTC descriptions
+Source: https://github.com/foerbsnavi/OBDex
+Data license: CC0-1.0
+The file data/dtc_generic.min.json.gz is a trimmed derivative (English title,
+description, symptoms, common causes, flags, related codes). German text, sources,
+and repair-cost fields were dropped by scripts/build_dtc_data.py.
+Built from generic.min.json (9,533 codes) fetched 2026-12-07.
