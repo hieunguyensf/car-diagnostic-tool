@@ -10,9 +10,10 @@ Local OBD-II diagnostics and dashboard for 1996-and-newer vehicles: live gauges,
 git clone <repo-url> obd2-garage && cd obd2-garage
 uv sync --all-extras --dev
 cp config/config.example.yaml config/config.yaml
-cp config/vehicle.example.yaml config/vehicle.yaml   # year, tires, fuel, odometer when you know them
+# Leave config/vehicle.yaml absent. The app then loads the 2024 Maverick hybrid.
+# config/vehicle.example.yaml is the old generic 1996 placeholder.
 (cd web && npm ci && npm run build)
-OBD2APP_MODE=sim OBD2APP_SIM_CLASS=modern_can uv run uvicorn obd2app.main:app
+OBD2APP_MODE=sim uv run uvicorn obd2app.main:app
 ```
 
 Open http://127.0.0.1:8000 . The default vehicle is the 2024 Maverick 2.5L hybrid (`config/vehicles/ford-maverick-2024.yaml`) and the default simulator class is `ford_maverick_2024_hybrid`. `OBD2APP_VARIANT=ecoboost` selects the secondary 2.0L profile. Sourced specs and the engine-off economy behavior are in `docs/maverick-2024.md`. `OBD2APP_SIM_SCENARIO` can be `city_loop`, `highway`, `idle_warmup`, `dtc_p0420`, `readiness_incomplete`, `coolant_creep`, and the other names in `src/obd2app/sources/sim_source.py`.
