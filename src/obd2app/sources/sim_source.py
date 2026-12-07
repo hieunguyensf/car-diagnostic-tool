@@ -106,20 +106,31 @@ def _coolant(scenario: str, t: float) -> float:
     return 90.0 + (20.0 - 90.0) * math.exp(-t / 180.0)
 
 
-def _state(scenario: str, t: float, speed_bias: float) -> dict[str, float]:
+def _state(
+    scenario: str,
+    t: float,
+    speed_bias: float,
+    *,
+    hybrid: bool = False,
+    displacement_l: float = SIM_DISPLACEMENT_L,
+) -> dict[str, float]:
     speed_true = speed_profile(scenario, t)
     # One-second lookback approximates acceleration for MAP/throttle.
     prev = speed_profile(scenario, max(0.0, t - 1.0))
     accel = speed_true - prev
+    coolant = _coolant(scenario, t)
     rpm = 0.0 if scenario == "ecu_off" else _rpm(speed_true)
+    # 2024 Maverick hybrid owner's manual: once warm, the gasoline engine normally
+    # shuts down when standing, coming to a stop, or coasting at low speed.
+    if hybrid and scenario != "ecu_off" and coolant >= 70.0 and speed_true < 30.0:
+        rpm = 0.0
     iat = 25.0 + min(15.0, t / 120.0)
     map_kpa = 30.0 if rpm < 100 else min(100.0, 32.0 + speed_true * 0.28 + max(0.0, accel) * 1.5)
     load = min(100.0, map_kpa * 0.7 + max(0.0, accel))
     throttle = 0.0 if rpm < 100 else min(90.0, 8.0 + speed_true * 0.15 + max(0.0, accel) * 2.0)
-    coolant = _coolant(scenario, t)
     maf = 0.0
     if rpm > 0:
-        maf = maf_from_speed_density(rpm, map_kpa, iat, SIM_DISPLACEMENT_L, SIM_VE_PCT)
+        maf = maf_from_speed_density(rpm, map_kpa, iat, displacement_l, SIM_VE_PCT)
     return {
         "speed_true": speed_true,
         "speed": speed_true * speed_bias,
@@ -133,7 +144,7 @@ def _state(scenario: str, t: float, speed_bias: float) -> dict[str, float]:
         "stft": 1.5 * math.sin(t / 7.0),
         "ltft": 0.4 * math.sin(t / 40.0),
         "o2": 0.45 + 0.35 * math.sin(t * 3.0),
-        "voltage": 14.2 if rpm > 500 else 12.4,
+        "voltage": 14.2 if rpm > 500 else (13.6 if hybrid and speed_true > 1 else 12.4),
         "oil": max(coolant - 5.0, iat),
         "baro": 101.0,
         "ambient": 18.0,
@@ -152,6 +163,7 @@ class SimSource:
         clock: Clock | None = None,
         sleep_latency: bool = False,
         speed_bias: float = 1.0,
+        start_s: float = 0.0,
         catalog: dict[str, CatalogEntry] | None = None,
     ) -> None:
         self.scenario = scenario
@@ -162,7 +174,7 @@ class SimSource:
         self.speed_bias = speed_bias
         self.catalog = catalog if catalog is not None else load_catalog()
         self._rng = random.Random(seed)
-        self.t = 0.0
+        self.t = max(0.0, start_s)
         self._last_mono: float | None = None
         self._connected = False
         self._query_n = 0
@@ -280,8 +292,8 @@ class SimSource:
         t = t0
         while t < t1 - 1e-9:
             nxt = min(t1, t + step)
-            a = _state(self.scenario, t, 1.0)
-            b = _state(self.scenario, nxt, 1.0)
+            a = self._physics(t, 1.0)
+            b = self._physics(nxt, 1.0)
             dt = nxt - t
             self._fuel_used_l += (
                 ((a["maf"] and _fuel_lph(a["maf"])) + _fuel_lph(b["maf"])) / 2 * dt / 3600
@@ -305,7 +317,7 @@ class SimSource:
             return Sample(mono, wall, key, None, None, lat, False, "injected_null")
         if key not in self._pids and key not in ("STATUS", "ELM_VOLTAGE"):
             return Sample(mono, wall, key, None, None, lat, False, "unsupported")
-        st = _state(self.scenario, self.t, self.speed_bias)
+        st = self._physics(self.t, self.speed_bias)
         self._last_rpm = st["rpm"]
         value, unit, ok, reason = self._value(key, st)
         return Sample(mono, wall, key, value, unit, lat, ok, reason)
@@ -431,8 +443,8 @@ class SimSource:
         end = self.t
         while t < end - 1e-9:
             nxt = min(end, t + step)
-            a = _state(self.scenario, t, 1.0)
-            b = _state(self.scenario, nxt, 1.0)
+            a = self._physics(t, 1.0)
+            b = self._physics(nxt, 1.0)
             dt = nxt - t
             v = (a["speed_true"] + b["speed_true"]) / 2.0
             dist += v * dt / 3600.0
@@ -444,6 +456,17 @@ class SimSource:
                 idle += dt
             t = nxt
         return SimTruth(dist, fuel, moving, idle, end)
+
+    def _physics(self, t: float, bias: float) -> dict[str, float]:
+        hybrid = self.vehicle_class == "ford_maverick_2024_hybrid"
+        displacement = 2.49 if hybrid else SIM_DISPLACEMENT_L
+        return _state(
+            self.scenario,
+            t,
+            bias,
+            hybrid=hybrid,
+            displacement_l=displacement,
+        )
 
     def advance(self, seconds: float) -> None:
         """Test helper: move scenario time without touching the clock."""
@@ -483,6 +506,7 @@ def _class_pids(vehicle_class: str) -> set[str]:
     }
     if vehicle_class == "obd2_1996_slow":
         return base
+    # modern_can, both Maverick classes: standard Mode 01 set. No Ford enhanced PIDs.
     return base | {
         "MAF",
         "O2_B1S1",

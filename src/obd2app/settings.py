@@ -34,12 +34,21 @@ class AdapterConfig(BaseModel):
     reconnect: ReconnectConfig = Field(default_factory=ReconnectConfig)
 
 
+VehicleClassName = Literal[
+    "obd2_1996_slow",
+    "modern_can",
+    "ford_maverick_2024_hybrid",
+    "ford_maverick_2024_ecoboost",
+]
+
+
 class SimConfig(BaseModel):
     scenario: str = "city_loop"
-    vehicle_class: Literal["obd2_1996_slow", "modern_can"] = "obd2_1996_slow"
+    vehicle_class: VehicleClassName = "ford_maverick_2024_hybrid"
     speed_factor: float = 1.0
     seed: int = 1234
     sleep_latency: bool = False
+    start_s: float = 0.0
 
 
 class ReplayConfig(BaseModel):
@@ -223,6 +232,22 @@ class MaintenanceItemSpec(BaseModel):
     interval_miles: float | None = None
     interval_months: int | None = None
     category: str | None = None
+    notes: str | None = None
+
+
+class AppearanceSpec(BaseModel):
+    """Paint is an approximation for the illustration. Ford does not publish sRGB values."""
+
+    paint: str = "atlas_blue"
+    paint_name: str = "Atlas Blue Metallic"
+    paint_code: str = "B3"
+    paint_hex: str = "#1B4E8C"
+
+
+class PowertrainSpec(BaseModel):
+    variant: str = "unspecified"
+    hybrid: bool = False
+    notes: str | None = None
 
 
 class TiresSpec(BaseModel):
@@ -252,6 +277,8 @@ class VehicleProfile(BaseModel):
     emissions: EmissionsSpec = Field(default_factory=EmissionsSpec)
     service_manual: ServiceManualSpec = Field(default_factory=ServiceManualSpec)
     maintenance: list[MaintenanceItemSpec] = Field(default_factory=list)
+    appearance: AppearanceSpec = Field(default_factory=AppearanceSpec)
+    powertrain: PowertrainSpec = Field(default_factory=PowertrainSpec)
 
     @model_validator(mode="after")
     def _rules(self) -> VehicleProfile:
@@ -295,6 +322,13 @@ def _resolve(name: str, env: str) -> Path:
     if override:
         return Path(override)
     preferred = ROOT / "config" / name
+    if name == "vehicle.yaml":
+        if preferred.is_file():
+            return preferred
+        # Confirmed owner vehicle. Generic example remains for a different truck.
+        maverick = ROOT / "config" / "vehicles" / "ford-maverick-2024.yaml"
+        if maverick.is_file():
+            return maverick
     example = ROOT / "config" / name.replace(".yaml", ".example.yaml")
     if preferred.is_file():
         return preferred
@@ -316,7 +350,13 @@ def load_config() -> AppConfig:
     if scenario:
         cfg.sim.scenario = scenario
     klass = os.environ.get("OBD2APP_SIM_CLASS")
-    if klass in ("obd2_1996_slow", "modern_can"):
+    allowed = (
+        "obd2_1996_slow",
+        "modern_can",
+        "ford_maverick_2024_hybrid",
+        "ford_maverick_2024_ecoboost",
+    )
+    if klass in allowed:
         cfg.sim.vehicle_class = klass  # type: ignore[assignment]
     speed = os.environ.get("OBD2APP_SIM_SPEED")
     if speed:
@@ -326,6 +366,9 @@ def load_config() -> AppConfig:
         cfg.sim.seed = int(seed)
     if os.environ.get("OBD2APP_SIM_SLEEP") == "1":
         cfg.sim.sleep_latency = True
+    start_s = os.environ.get("OBD2APP_SIM_START_S")
+    if start_s:
+        cfg.sim.start_s = float(start_s)
     data_dir = os.environ.get("OBD2APP_DATA_DIR")
     if data_dir:
         cfg.storage.data_dir = data_dir
@@ -341,13 +384,35 @@ def load_config() -> AppConfig:
 
 def load_vehicle() -> VehicleProfile:
     path = _resolve("vehicle.yaml", "OBD2APP_VEHICLE")
+    raw = _read_yaml(path)
+    variant = os.environ.get("OBD2APP_VARIANT")
+    if "variants" in raw:
+        raw = _select_variant(raw, variant)
     try:
-        wrapped = VehicleFile.model_validate(_read_yaml(path))
+        wrapped = VehicleFile.model_validate(raw)
     except ConfigError:
         raise
     except Exception as exc:
         raise ConfigError(f"invalid {path}: {exc}") from exc
     return wrapped.vehicle
+
+
+def _select_variant(raw: dict[str, object], variant: str | None) -> dict[str, object]:
+    """Pick `variants.<name>.vehicle` and keep appearance from the file root."""
+    variants = raw.get("variants")
+    if not isinstance(variants, dict):
+        raise ConfigError("vehicle file variants must be a mapping")
+    name = variant or raw.get("active_variant") or "hybrid"
+    if not isinstance(name, str) or name not in variants:
+        known = ", ".join(str(key) for key in variants)
+        raise ConfigError(f"unknown variant {name!r}; choose one of: {known}")
+    chosen = variants[name]
+    if not isinstance(chosen, dict) or not isinstance(chosen.get("vehicle"), dict):
+        raise ConfigError(f"variant {name} is missing a vehicle mapping")
+    vehicle = dict(chosen["vehicle"])
+    if "appearance" in raw and "appearance" not in vehicle:
+        vehicle["appearance"] = raw["appearance"]
+    return {"vehicle": vehicle}
 
 
 def data_dir(cfg: AppConfig) -> Path:

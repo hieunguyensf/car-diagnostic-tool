@@ -15,4 +15,4 @@ Choices made where SPEC.md left room, or where a stated tolerance does not match
 11. **No invented intervals, pressures, or torque values.** Maintenance intervals ship null. The fixture manual's "250 N-m" line is labeled fictional and exists only so search tests have a page to find.
 12. **Semantic manual search (S2) is not built.** The flag stays off.
 13. **Dashboard charts** are inline SVG sparklines. uPlot was not added; the phone page stays one small bundle with no extra chart runtime.
-14. **Default example config** keeps `obd2_1996_slow` as the spec's example. Screenshots and the Playwright smoke use `modern_can` so the wider PID set is visible. Switch with `OBD2APP_SIM_CLASS`.
+14. **Default vehicle and simulator** are the 2024 Maverick 2.5L hybrid (`ford_maverick_2024_hybrid`). `obd2_1996_slow` and `modern_can` remain selectable. Playwright uses the hybrid class. The EcoBoost profile is secondary (`OBD2APP_VARIANT=ecoboost`, class `ford_maverick_2024_ecoboost`).

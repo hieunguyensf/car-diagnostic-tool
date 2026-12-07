@@ -15,15 +15,17 @@ type Props = {
 export function Gauge({ pid, label, value, updatedAt, now, periodS, history, units, big }: Props) {
   const numeric = typeof value === "number" ? value : null;
   const ageS = updatedAt == null ? 99 : (now - updatedAt) / 1000;
-  const stale = numeric == null || isStale(ageS, periodS);
+  const missing = value == null;
+  const stale = !missing && numeric != null && isStale(ageS, periodS);
   const prose = typeof value === "string";
   const text = typeof value === "number" ? formatValue(pid, value, units) : value == null ? "no data" : String(value);
+  const status = missing ? "no data" : stale ? `stale ${Math.round(ageS)} s` : "live";
   const points = spark(history);
   return (
     <article className={big ? "gauge big" : "gauge"} data-testid={`gauge-${pid}`} aria-label={label}>
       <header>
         <span>{label}</span>
-        <span>{stale ? (numeric == null ? "no data" : `stale ${Math.round(ageS)} s`) : "live"}</span>
+        <span>{status}</span>
       </header>
       <p className={prose ? "readout prose" : "readout"}>{text}</p>
       <svg className="spark" viewBox="0 0 100 36" aria-hidden="true">

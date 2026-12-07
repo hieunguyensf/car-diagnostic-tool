@@ -11,4 +11,6 @@ The PDF stays in `var/manuals/`. It is not uploaded anywhere and it is gitignore
 
 `fixtures/manuals/fake_manual.pdf` is synthetic. Its torque sentence is fictional. Do not commit a real service manual.
 
+For the 2024 Maverick, put your own PDF at `var/manuals/` (gitignored) or pass its path to `POST /api/manual/path`. Ford's 2024 owner's manual is copyrighted and is not in this repository. A local index check against a downloaded copy is noted in `docs/maverick-2024.md`.
+
 Record real-manual search results here after the first car session. That check is still open.

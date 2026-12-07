@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, connectLive } from "./api";
 import { Gauge } from "./Gauge";
+import { Maverick } from "./Maverick";
 import { useGarage } from "./store";
 import { formatDistance, formatMpg, type UnitPrefs } from "./units";
 
@@ -83,12 +84,17 @@ function Topbar() {
   const hint = useGarage((s) => s.hint);
   const derived = useGarage((s) => s.derived);
   const units = useGarage((s) => s.units);
+  const truck = useTruck();
   const ok = connection === "CAR_CONNECTED";
   return (
     <header className="topbar">
       <div className="brand">
-        <strong>obd2-garage</strong>
-        <span>{hint || "Local diagnostics. Read-only toward the car."}</span>
+        <Maverick color={truck.color} lit={truck.lit} title={truck.title} />
+        <div className="brand-copy">
+          <strong>{truck.title}</strong>
+          <span>{truck.subtitle}</span>
+          {hint ? <span>{hint}</span> : null}
+        </div>
       </div>
       <div className="pills">
         <span className={ok ? "pill ok" : "pill warn"}>
@@ -104,6 +110,42 @@ function Topbar() {
       </div>
     </header>
   );
+}
+
+function useTruck(): { color: string; title: string; subtitle: string; lit: Array<"engine" | "wheels" | "battery"> } {
+  const [truck, setTruck] = useState({
+    color: "#1B4E8C",
+    title: "2024 Maverick hybrid",
+    subtitle: "Atlas Blue Metallic",
+    lit: [] as Array<"engine" | "wheels" | "battery">,
+  });
+  const notice = useGarage((s) => s.notice);
+  useEffect(() => {
+    void api<{ vehicle: { name?: string; appearance?: { paint_hex?: string; paint_name?: string }; powertrain?: { hybrid?: boolean } } }>(
+      "/api/vehicle",
+    ).then((body) => {
+      const paint = body.vehicle.appearance?.paint_hex ?? "#1B4E8C";
+      const hybrid = body.vehicle.powertrain?.hybrid !== false;
+      setTruck((prev) => ({
+        ...prev,
+        color: paint,
+        title: body.vehicle.name ?? prev.title,
+        subtitle: `${body.vehicle.appearance?.paint_name ?? "Atlas Blue Metallic"}${hybrid ? " · 2.5L hybrid" : ""}`,
+      }));
+    });
+    void api<{ items: { category?: string; status?: string }[] }>("/api/maintenance").then((body) => {
+      const lit: Array<"engine" | "wheels" | "battery"> = [];
+      for (const item of body.items) {
+        if (item.status !== "due" && item.status !== "due_soon" && item.status !== "overdue") continue;
+        if (item.category === "tires") lit.push("wheels");
+        if (item.category === "engine" || item.category === "cooling") lit.push("engine");
+      }
+      setTruck((prev) => ({ ...prev, lit }));
+    });
+  }, []);
+  const lit = notice?.toLowerCase().includes("coolant") ? [...truck.lit, "engine" as const] : truck.lit;
+  const battery = notice?.toLowerCase().includes("voltage") ? [...lit, "battery" as const] : lit;
+  return { ...truck, lit: battery };
 }
 
 function DrivingNotice() {
@@ -149,6 +191,21 @@ function useNow(): number {
   return now;
 }
 
+function economyLine(
+  derived: { engine_off: boolean; mpg_trip: number | null; mpg_method: string | null; confidence: string | null },
+  units: UnitPrefs,
+): string {
+  const trip =
+    derived.mpg_trip == null
+      ? null
+      : `${formatMpg(derived.mpg_trip, units)} trip (${derived.mpg_method ?? "estimate"}, ${derived.confidence ?? "low"})`;
+  if (derived.engine_off) {
+    const electric = "Engine off — electric. Instant economy stays hidden so it does not read 0 mpg";
+    return trip ? `${trip} · ${electric}` : electric;
+  }
+  return trip ?? "fuel economy unavailable";
+}
+
 function Dashboard() {
   const now = useNow();
   const pids = useGarage((s) => s.pids);
@@ -173,8 +230,14 @@ function Dashboard() {
             key={key}
             big
             pid={key}
-            label={known.has(key) || live[key] ? label : `${label} (not supported)`}
-            value={live[key]?.v ?? null}
+            label={
+              key === "RPM" && derived.engine_off
+                ? "Gasoline engine"
+                : known.has(key) || live[key]
+                  ? label
+                  : `${label} (not supported)`
+            }
+            value={key === "RPM" && derived.engine_off ? "Engine off" : (live[key]?.v ?? null)}
             updatedAt={live[key]?.t ?? null}
             now={now}
             periodS={pids.find((pid) => pid.key === key)?.period_s ?? 0.5}
@@ -184,10 +247,7 @@ function Dashboard() {
         ))}
       </div>
       <p className="banner">
-        Trip {formatDistance(derived.trip_km, units)} ·{" "}
-        {derived.mpg_trip == null
-          ? "fuel economy unavailable"
-          : `${formatMpg(derived.mpg_trip, units)} (${derived.mpg_method ?? "estimate"}, ${derived.confidence ?? "low"})`}
+        Trip {formatDistance(derived.trip_km, units)} · {economyLine(derived, units)}
         {derived.learning ? " · enter an odometer in Settings to leave learning mode" : ""}
       </p>
       <div className="grid">
@@ -196,7 +256,11 @@ function Dashboard() {
             key={pid.key}
             pid={pid.key}
             label={pid.name}
-            value={live[pid.key]?.v ?? null}
+            value={
+              derived.engine_off && (pid.key === "FUEL_RATE" || pid.key === "MAF")
+                ? "Engine off"
+                : (live[pid.key]?.v ?? null)
+            }
             updatedAt={live[pid.key]?.t ?? null}
             now={now}
             periodS={pid.period_s}

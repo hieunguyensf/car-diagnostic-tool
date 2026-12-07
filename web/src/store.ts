@@ -29,6 +29,8 @@ type State = {
     learning: boolean;
     uncertainty_km: number | null;
     fuel_lph: number | null;
+    engine_off: boolean;
+    economy_label: string | null;
   };
   units: UnitPrefs;
   notice: string | null;
@@ -45,6 +47,8 @@ const emptyDerived = {
   learning: true,
   uncertainty_km: null,
   fuel_lph: null,
+  engine_off: false,
+  economy_label: null,
 };
 
 export const useGarage = create<State>((set) => ({
@@ -96,6 +100,8 @@ export const useGarage = create<State>((set) => ({
             learning: Boolean(message.learning),
             uncertainty_km: num(message.uncertainty_km),
             fuel_lph: num(message.fuel_lph),
+            engine_off: Boolean(message.engine_off),
+            economy_label: message.economy_label == null ? null : String(message.economy_label),
           },
         };
       }

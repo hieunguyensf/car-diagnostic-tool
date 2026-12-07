@@ -15,7 +15,7 @@ cp config/vehicle.example.yaml config/vehicle.yaml   # year, tires, fuel, odomet
 OBD2APP_MODE=sim OBD2APP_SIM_CLASS=modern_can uv run uvicorn obd2app.main:app
 ```
 
-Open http://127.0.0.1:8000 . The example vehicle class is `obd2_1996_slow` (no MAF sensor, fewer gauges). `OBD2APP_SIM_CLASS=modern_can` shows the wider set. `OBD2APP_SIM_SCENARIO` can be `city_loop`, `highway`, `idle_warmup`, `dtc_p0420`, `readiness_incomplete`, `coolant_creep`, and the other names in `src/obd2app/sources/sim_source.py`.
+Open http://127.0.0.1:8000 . The default vehicle is the 2024 Maverick 2.5L hybrid (`config/vehicles/ford-maverick-2024.yaml`) and the default simulator class is `ford_maverick_2024_hybrid`. `OBD2APP_VARIANT=ecoboost` selects the secondary 2.0L profile. Sourced specs and the engine-off economy behavior are in `docs/maverick-2024.md`. `OBD2APP_SIM_SCENARIO` can be `city_loop`, `highway`, `idle_warmup`, `dtc_p0420`, `readiness_incomplete`, `coolant_creep`, and the other names in `src/obd2app/sources/sim_source.py`.
 
 Frontend dev server (API proxied to port 8000):
 

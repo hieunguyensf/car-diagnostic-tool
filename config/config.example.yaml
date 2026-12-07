@@ -12,7 +12,7 @@ adapter:
     max_delay_s: 30
 sim:
   scenario: city_loop
-  vehicle_class: obd2_1996_slow
+  vehicle_class: ford_maverick_2024_hybrid
   speed_factor: 1.0
 replay:
   file: fixtures/captures/sim_city_loop.obdcap

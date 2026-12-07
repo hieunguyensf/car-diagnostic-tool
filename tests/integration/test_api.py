@@ -146,7 +146,9 @@ def test_anchor_and_maintenance(client: TestClient) -> None:
     assert anchored.json()["learning"] is False
     items = client.get("/api/maintenance").json()["items"]
     oil = next(item for item in items if item["name"] == "Engine oil & filter")
-    assert oil["status"] == "manual_only"
+    assert oil["status"] == "unknown_last_service"
+    cabin = next(item for item in items if item["name"] == "Cabin air filter")
+    assert cabin["status"] == "manual_only"
     updated = client.put(
         f"/api/maintenance/items/{oil['id']}",
         json={"name": oil["name"], "interval_miles": 5000, "category": "engine"},
@@ -186,7 +188,10 @@ def test_capture_settings_fillup_export(client: TestClient) -> None:
         assert client.get(f"/api/trips/{trip_id}/series").status_code == 200
     assert client.get("/api/export/all.zip").status_code == 200
     assert client.get("/api/anomalies").status_code == 200
-    assert client.get("/api/vehicle").json()["vehicle"]["year"] == 1996
+    vehicle = client.get("/api/vehicle").json()["vehicle"]
+    assert vehicle["year"] == 2024
+    assert vehicle["powertrain"]["hybrid"] is True
+    assert vehicle["fuel"]["tank_gal"] == 13.8
     assert client.get("/api/connection/ports").json()["ports"]
 
 

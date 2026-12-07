@@ -58,7 +58,11 @@ p { text-wrap: pretty; }
   border-bottom: 1px solid var(--line);
   background: #181b14;
 }
-.brand { display: flex; flex-direction: column; gap: 0.1rem; }
+.brand { display: flex; align-items: center; gap: 0.8rem; }
+.brand-copy { display: flex; flex-direction: column; gap: 0.05rem; line-height: 1.25; }
+.truck { width: min(240px, 46vw); height: auto; display: block; }
+.truck .zone { opacity: 0.55; }
+.truck .zone.lit { stroke: #e2a84b; stroke-width: 3; opacity: 1; }
 .brand strong { font-size: 1.05rem; }
 .brand span, .muted { color: var(--muted); }
 .pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }

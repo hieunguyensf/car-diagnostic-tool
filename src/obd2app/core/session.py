@@ -144,14 +144,15 @@ class Session:
             for item in self.vehicle.maintenance:
                 interval_km = None if item.interval_miles is None else mi_to_km(item.interval_miles)
                 self.db.execute(
-                    "INSERT INTO maintenance_items(vehicle_id, name, category, interval_km, interval_months, manual_query) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO maintenance_items(vehicle_id, name, category, interval_km, interval_months, notes, manual_query) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         self.vehicle_id,
                         item.name,
                         item.category,
                         interval_km,
                         item.interval_months,
+                        item.notes,
                         f"{item.name} interval OR schedule OR replace",
                     ),
                 )
@@ -248,6 +249,7 @@ class Session:
                 seed=self.cfg.sim.seed,
                 clock=self.clock,
                 sleep_latency=self.cfg.sim.sleep_latency,
+                start_s=self.cfg.sim.start_s,
                 catalog=self.catalog,
             )
         connect = source.connect
@@ -498,21 +500,36 @@ class Session:
         speed = self._last_speed
         instant = self.fuel.instant(speed, rate)
         mpg_trip = self.fuel.mpg()
+        engine_off = self._engine_off()
+        # A stopped gasoline engine is a real zero RPM, not a missing sample.
+        # Instant MPG is omitted so the UI does not draw a 0 mpg spike.
+        if engine_off:
+            instant = {**instant, "mpg_inst": None, "show": "engine_off"}
         self._publish(
             {
                 "type": "derived",
                 "t": epoch_ms(self.clock),
                 "odometer_km_est": view["est_km"],
                 "trip_km": self.odo.integrator.distance_km,
-                "fuel_lph": rate,
-                "mpg_inst": instant["mpg_inst"],
+                "fuel_lph": 0.0 if engine_off else rate,
+                "mpg_inst": None if engine_off else instant["mpg_inst"],
                 "mpg_trip": mpg_trip,
                 "mpg_method": method,
                 "confidence": view["confidence"],
                 "learning": view["learning"],
                 "uncertainty_km": view["uncertainty_km"],
+                "engine_off": engine_off,
+                "economy_label": "engine off" if engine_off else None,
             }
         )
+
+    def _engine_off(self) -> bool:
+        if not self.vehicle.powertrain.hybrid:
+            return False
+        rpm = self.latest.get("RPM")
+        if rpm is None or not rpm.ok or not isinstance(rpm.value, int | float):
+            return False
+        return float(rpm.value) < 50.0
 
     def _publish(self, message: dict[str, object]) -> None:
         self._events.append(message)
