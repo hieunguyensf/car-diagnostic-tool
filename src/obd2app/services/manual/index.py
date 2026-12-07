@@ -11,7 +11,7 @@ from pathlib import Path
 
 from obd2app.core.clock import Clock, epoch_ms
 from obd2app.core.db import Database
-from obd2app.services.manual.chunk import chunk_pages
+from obd2app.services.manual.chunk import chunk_pages, is_index_text, repair_heading
 from obd2app.services.manual.extract import (
     OCR_INSTRUCTION,
     extract_pages,
@@ -162,10 +162,26 @@ class ManualIndex:
         and_q, or_q = sanitize_fts(query)
         if not and_q:
             return []
-        rows = self._run_search(manual_id, and_q, limit, torque_only)
+        rows = self._prefer_body(self._run_search(manual_id, and_q, limit * 4, torque_only), limit)
         if not rows:
-            rows = self._run_search(manual_id, or_q, limit, torque_only)
+            rows = self._prefer_body(
+                self._run_search(manual_id, or_q, limit * 4, torque_only), limit
+            )
         return rows
+
+    def _prefer_body(self, rows: list[dict[str, object]], limit: int) -> list[dict[str, object]]:
+        """Drop table-of-contents chunks so a real section outranks the index."""
+        body: list[dict[str, object]] = []
+        index_rows: list[dict[str, object]] = []
+        for row in rows:
+            text = str(row.pop("text", "") or "")
+            row["heading"] = repair_heading(str(row.get("heading") or ""), text)
+            if is_index_text(text):
+                index_rows.append(row)
+            else:
+                body.append(row)
+        chosen = body or index_rows
+        return chosen[:limit]
 
     def _run_search(
         self, manual_id: int, match: str, limit: int, torque_only: bool
@@ -174,7 +190,7 @@ class ManualIndex:
         try:
             rows = self.db.query(
                 f"""
-                SELECT c.id AS chunk_id, c.page_start, c.page_end, c.heading, c.has_torque,
+                SELECT c.id AS chunk_id, c.page_start, c.page_end, c.heading, c.text, c.has_torque,
                        snippet(manual_fts, 1, '<b>', '</b>', ' … ', 16) AS snippet_html,
                        bm25(manual_fts, 4.0, 1.0, 10.0) AS score
                 FROM manual_fts
@@ -193,6 +209,7 @@ class ManualIndex:
                 "page_start": int(row["page_start"]),
                 "page_end": int(row["page_end"]),
                 "heading": row["heading"],
+                "text": row["text"],
                 "snippet_html": row["snippet_html"],
                 "score": float(row["score"]),
                 "has_torque": bool(row["has_torque"]),

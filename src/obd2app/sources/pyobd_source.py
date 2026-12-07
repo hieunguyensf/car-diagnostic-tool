@@ -363,7 +363,32 @@ def _canonicalize(key: str, value: object) -> float | str | bool | None:
         return value
     if isinstance(value, tuple):
         return " ".join(str(part) for part in value if part)
+    summary = _status_summary(value)
+    if summary is not None:
+        return summary
+    if "OBDResponse" in type(value).__module__:
+        return None
     return str(value)
+
+
+def _status_summary(value: object) -> str | None:
+    """python-OBD's STATUS decoder is an object. Don't show its repr on a gauge."""
+    mil = getattr(value, "MIL", None)
+    count = getattr(value, "DTC_count", None)
+    if not isinstance(mil, bool) or not isinstance(count, int):
+        return None
+    available = 0
+    complete = 0
+    for name in dir(value):
+        bit = getattr(value, name, None)
+        ready = getattr(bit, "available", None)
+        done = getattr(bit, "complete", None)
+        if isinstance(ready, bool) and ready and isinstance(done, bool):
+            available += 1
+            if done:
+                complete += 1
+    mil_text = "MIL on" if mil else "MIL off"
+    return f"{mil_text} · {count} DTCs · {complete}/{available} monitors complete"
 
 
 def apply_query_timeout(conn: Any, seconds: float) -> None:

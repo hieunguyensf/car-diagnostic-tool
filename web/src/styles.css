@@ -168,6 +168,7 @@ p { text-wrap: pretty; }
   block-size: fit-content;
   overflow-x: auto;
   overflow-y: hidden;
+  scroll-padding-inline: 1rem;
   padding-block: 0.55rem;
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -189,6 +190,12 @@ p { text-wrap: pretty; }
   white-space: nowrap;
 }
 .nav a[aria-current="page"] { background: var(--bg-raise); color: var(--ink); }
+@media (max-width: 800px) {
+  .nav {
+    mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.75rem), transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 0.75rem, #000 calc(100% - 1.75rem), transparent);
+  }
+}
 
 .spinner {
   width: 1rem;
@@ -262,6 +269,14 @@ progress {
 .spark { width: 100%; height: 36px; }
 .spark polyline { fill: none; stroke: var(--amber); stroke-width: 2; }
 
+button.card.result {
+  display: block;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+.page-view { max-width: 100%; height: auto; background: white; }
+dialog { max-width: min(48rem, 96vw); max-height: 90vh; overflow: auto; }
 .card, .list article, form.stack {
   background: var(--bg-raise);
   border: 1px solid var(--line);

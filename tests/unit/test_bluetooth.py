@@ -20,6 +20,47 @@ from obd2app.sources.ports import classify_ports
 from obd2app.sources.pyobd_source import PyObdSource, apply_query_timeout
 
 
+def test_duplicate_paths_are_listed_once() -> None:
+    ports = classify_ports(
+        [
+            "/dev/tty.J90Pro",
+            "/dev/tty.J90Pro",
+            "/dev/cu.J90Pro",
+            "/dev/tty.debug-console",
+            "/dev/tty.debug-console",
+        ]
+    )
+    paths = [item.path for item in ports]
+    assert paths.count("/dev/tty.J90Pro") == 1
+    assert paths.count("/dev/tty.debug-console") == 1
+
+
+def test_vgate_notify_write_pair_wins_over_an_earlier_service() -> None:
+    other = GattChar(
+        "0000ff12-0000-1000-8000-00805f9b34fb",
+        "0000ff15-0000-1000-8000-00805f9b34fb",
+        frozenset({"write"}),
+    )
+    other_n = GattChar(
+        "0000ff12-0000-1000-8000-00805f9b34fb",
+        "0000ff14-0000-1000-8000-00805f9b34fb",
+        frozenset({"notify"}),
+    )
+    write = GattChar(
+        "000018f0-0000-1000-8000-00805f9b34fb",
+        "00002af1-0000-1000-8000-00805f9b34fb",
+        frozenset({"write"}),
+    )
+    notify = GattChar(
+        "000018f0-0000-1000-8000-00805f9b34fb",
+        "00002af0-0000-1000-8000-00805f9b34fb",
+        frozenset({"notify"}),
+    )
+    channel = select_elm_channel([other, other_n, write, notify])
+    assert "2af1" in channel.write_uuid
+    assert "2af0" in channel.notify_uuid
+
+
 def test_macos_callout_port_is_preferred_over_its_tty_twin() -> None:
     ports = classify_ports(
         [

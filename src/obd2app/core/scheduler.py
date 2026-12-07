@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 from obd2app.core.clock import Clock, SystemClock
 from obd2app.sources.base import ObdSource, Sample
 
+# These barely move between code clears. Polling them every few seconds
+# crowds out the gauges people are watching.
+_STATIC_KEYS = frozenset({"DISTANCE_SINCE_DTC_CLEAR", "WARMUPS_SINCE_DTC_CLEAR"})
+
 
 @dataclass
 class PollPid:
@@ -42,6 +46,7 @@ class Scheduler:
     commands: queue.Queue[ScheduledCommand] = field(default_factory=queue.Queue)
     degraded: list[str] = field(default_factory=list)
     _last_balance: float = 0.0
+    _since_slow: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def set_pids(self, wanted: list[tuple[str, str, bool]]) -> None:
@@ -50,7 +55,11 @@ class Scheduler:
         with self.lock:
             keep: dict[str, PollPid] = {}
             for key, tier, required in wanted:
+                if key in _STATIC_KEYS:
+                    tier = "D"
                 default = self.tier_defaults.get(tier, 2.0)
+                if key in _STATIC_KEYS:
+                    default = max(default, 120.0)
                 prev = self.pids.get(key)
                 keep[key] = PollPid(
                     key=key,
@@ -88,10 +97,20 @@ class Scheduler:
         with self.lock:
             if not self.pids:
                 return None
-            pid = min(self.pids.values(), key=lambda item: item.next_due)
             now = self.clock.monotonic()
-            if pid.next_due > now:
+            due = [item for item in self.pids.values() if item.next_due <= now]
+            if not due:
                 return None
+            # A short BLE round-trip makes every fast PID look overdue. Give a
+            # slow PID a turn every third poll so the rest of the dashboard moves.
+            fast = [item for item in due if item.tier == "A" or item.required]
+            slow = [item for item in due if item not in fast]
+            if slow and (not fast or self._since_slow >= 2):
+                pid = min(slow, key=lambda item: item.next_due)
+                self._since_slow = 0
+            else:
+                pid = min(fast or slow, key=lambda item: item.next_due)
+                self._since_slow += 1
             key = pid.key
         sample = self.source.query(key)
         rtt = sample.latency_ms if sample.latency_ms > 0 else 20.0
@@ -134,27 +153,17 @@ class Scheduler:
                         )
                         if tier == "A":
                             grown = min(max(grown, pid.default_period_s), self.a_max_period_s)
+                        else:
+                            cap = 120.0 if pid.tier == "D" else 30.0
+                            grown = min(grown, max(pid.default_period_s, cap))
                         pid.period_s = max(pid.default_period_s, grown)
             elif demand < 0.6 * self.max_utilization:
                 for pid in self.pids.values():
                     pid.period_s = pid.default_period_s
-            # If still over budget after stretching, drop non-required, non-SPEED pids.
-            demand = sum((p.rtt_ms / 1000.0) / p.period_s for p in self.pids.values() if p.period_s)
-            dropped: list[str] = []
-            if demand > self.max_utilization:
-                victims = sorted(
-                    (p for p in self.pids.values() if not p.required and p.key != "SPEED"),
-                    key=lambda p: "DCBA".find(p.tier),
-                )
-                for pid in victims:
-                    if demand <= self.max_utilization:
-                        break
-                    demand -= (pid.rtt_ms / 1000.0) / pid.period_s
-                    dropped.append(pid.key)
-                for key in dropped:
-                    self.pids.pop(key, None)
-            self.degraded = dropped
-            return list(dropped)
+            # Keep every displayed PID. Dropping them is what left gauges stale
+            # for a minute on a slow Bluetooth link.
+            self.degraded = []
+            return []
 
     def _run_command(self, cmd: ScheduledCommand) -> object:
         if cmd.name == "read_dtcs":

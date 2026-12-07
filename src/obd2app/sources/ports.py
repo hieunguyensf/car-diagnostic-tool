@@ -24,9 +24,16 @@ class HostPort:
 
 def classify_ports(paths: list[str]) -> list[HostPort]:
     """Label each device. Prefer ``cu.*`` over the matching ``tty.*`` twin."""
-    present = {_name(path) for path in paths}
-    found: list[HostPort] = []
+    seen: set[str] = set()
+    unique: list[str] = []
     for path in paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        unique.append(path)
+    present = {_name(path) for path in unique}
+    found: list[HostPort] = []
+    for path in unique:
         name = _name(path)
         if name.endswith("Bluetooth-Incoming-Port"):
             continue

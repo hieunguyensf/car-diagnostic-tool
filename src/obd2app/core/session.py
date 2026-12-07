@@ -28,11 +28,14 @@ from obd2app.services.readiness import evaluate
 from obd2app.settings import AppConfig, VehicleProfile, data_dir
 from obd2app.sources.base import DtcRaw, Sample, StatusSnapshot
 from obd2app.sources.ble_bridge import SocketBridge
-from obd2app.sources.link import backoff_delay, live_link
+from obd2app.sources.link import advertised_name, backoff_delay, live_link
 from obd2app.sources.pyobd_source import PyObdSource
 from obd2app.sources.replay_source import ReplaySource
 from obd2app.sources.sim_source import SimSource
 from obd2app.units import mi_to_km
+
+# Monitor bitfields belong on the Diagnostics page, not as a gauge number.
+_NOT_A_GAUGE = frozenset({"STATUS", "STATUS_DRIVE_CYCLE"})
 
 HINTS = {
     "NOT_CONNECTED": "No adapter yet. USB: FTDI driver, then /dev/cu.usbserial. Bluetooth: pair Android-Vlink (PIN 1234) and choose the cu. port, not tty.",
@@ -336,7 +339,7 @@ class Session:
         required.add("FUEL_LEVEL")
         wanted: list[tuple[str, str, bool]] = []
         for key, spec in supported.items():
-            if key == "STATUS":
+            if key in _NOT_A_GAUGE:
                 continue
             entry = self.catalog.get(key)
             tier = entry.tier if entry else spec.tier
@@ -357,7 +360,7 @@ class Session:
             entry = self.catalog.get(key)
             tier = entry.tier if entry else "B"
             needed = key in required or key in keys or not self.cfg.polling.dashboard_only_visible
-            if key == "STATUS":
+            if key in _NOT_A_GAUGE:
                 continue
             if needed:
                 wanted.append((key, tier, key in required))
@@ -559,34 +562,34 @@ class Session:
         self._last_ws = self.clock.monotonic()
         self._publish({"type": "samples", "t": epoch_ms(self.clock), "items": items})
 
-    def _publish_derived(self) -> None:
+    def derived_view(self) -> dict[str, object]:
+        """Current trip/economy message. Sent on publish and to each new socket."""
         view = self.odo.view()
         rate, method = self._rate()
         speed = self._last_speed
         instant = self.fuel.instant(speed, rate)
         mpg_trip = self.fuel.mpg()
         engine_off = self._engine_off()
-        # A stopped gasoline engine is a real zero RPM, not a missing sample.
-        # Instant MPG is omitted so the UI does not draw a 0 mpg spike.
         if engine_off:
             instant = {**instant, "mpg_inst": None, "show": "engine_off"}
-        self._publish(
-            {
-                "type": "derived",
-                "t": epoch_ms(self.clock),
-                "odometer_km_est": view["est_km"],
-                "trip_km": self.odo.integrator.distance_km,
-                "fuel_lph": 0.0 if engine_off else rate,
-                "mpg_inst": None if engine_off else instant["mpg_inst"],
-                "mpg_trip": mpg_trip,
-                "mpg_method": method,
-                "confidence": view["confidence"],
-                "learning": view["learning"],
-                "uncertainty_km": view["uncertainty_km"],
-                "engine_off": engine_off,
-                "economy_label": "engine off" if engine_off else None,
-            }
-        )
+        return {
+            "type": "derived",
+            "t": epoch_ms(self.clock),
+            "odometer_km_est": view["est_km"],
+            "trip_km": self.odo.integrator.distance_km,
+            "fuel_lph": 0.0 if engine_off else rate,
+            "mpg_inst": None if engine_off else instant["mpg_inst"],
+            "mpg_trip": mpg_trip,
+            "mpg_method": method,
+            "confidence": view["confidence"],
+            "learning": view["learning"],
+            "uncertainty_km": view["uncertainty_km"],
+            "engine_off": engine_off,
+            "economy_label": "engine off" if engine_off else None,
+        }
+
+    def _publish_derived(self) -> None:
+        self._publish(self.derived_view())
 
     def _engine_off(self) -> bool:
         if not self.vehicle.powertrain.hybrid:
@@ -642,6 +645,7 @@ class Session:
             "mode": self.mode,
             "transport": self.cfg.adapter.transport,
             "bluetooth_kind": self.cfg.adapter.bluetooth.kind,
+            "device_name": advertised_name(self.cfg.adapter.bluetooth),
             "hint": HINTS.get(state, ""),
             "ladder": ["NOT_CONNECTED", "ELM_CONNECTED", "OBD_CONNECTED", "CAR_CONNECTED"],
         }
@@ -652,6 +656,8 @@ class Session:
         out: list[dict[str, object]] = []
         periods = self.scheduler.pids if self.scheduler else {}
         for spec in self.source.supported():
+            if spec.key in _NOT_A_GAUGE:
+                continue
             poll = periods.get(spec.key)
             out.append(
                 {

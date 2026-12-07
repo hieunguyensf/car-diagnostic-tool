@@ -10,6 +10,9 @@ TORQUE_UNITS = r"N[·.\-*]?m|kgf[·.\-*]?cm|kgf[·.\-*]?m|ft[·.\-*]?lbf|lbf[·.
 TORQUE_RE = re.compile(rf"(\d+(?:\.\d+)?)\s*({TORQUE_UNITS})", re.IGNORECASE)
 DTC_RE = re.compile(r"\b[PCBU][0-3][0-9A-F]{3}\b")
 HEADING_NUM = re.compile(r"^\d+(?:\.\d+)*\s+[A-Z]")
+# Table-of-contents lines look like "ABS (EATC)……131".
+_LEADER = re.compile(r"(?:\.{2,}|…+)\s*\d+\s*$")
+_CONTINUED = re.compile(r"\b(AND|OR|OF|THE|A|TO|FOR|WITH|IN|ON)$")
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,38 @@ def is_heading(line: str) -> bool:
         return True
     letters = [ch for ch in text if ch.isalpha()]
     return bool(letters) and len(text) >= 4 and all(ch.isupper() for ch in letters)
+
+
+def is_index_text(text: str) -> bool:
+    """True when a chunk is mostly dotted leaders and page numbers."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    hits = sum(1 for line in lines if _LEADER.search(line))
+    if len(lines) == 1:
+        return hits == 1
+    return hits >= 2 and hits / len(lines) >= 0.4
+
+
+def repair_heading(heading: str, text: str) -> str:
+    """Join a heading the PDF split, such as 'ENGINE OIL CAPACITY AND' + the next line."""
+    title = heading.strip()
+    if not title or not _CONTINUED.search(title):
+        return title
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines[:-1]):
+        if line != title and not line.startswith(title):
+            continue
+        nxt = lines[index + 1]
+        letters = [ch for ch in nxt if ch.isalpha()]
+        if (
+            letters
+            and all(ch.isupper() for ch in letters)
+            and len(nxt) <= 80
+            and not _LEADER.search(nxt)
+        ):
+            return f"{title} {nxt}".strip()
+    return title
 
 
 def torque_spans(text: str) -> tuple[str, ...]:

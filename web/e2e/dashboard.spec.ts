@@ -61,5 +61,9 @@ test("manual search says when nothing matches and shows a hit", async ({ page })
   await expect(page.getByText("No matches")).toBeVisible();
   await page.getByLabel("Query").fill("hub nut");
   await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.getByText(/hub nut/i).first()).toBeVisible();
+  await expect(page.getByText("page 12")).toBeVisible();
+  await page.getByRole("button", { name: /FRONT AXLE/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("img", { name: "Manual page 12" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open PDF at this page" })).toHaveAttribute("href", /#page=12/);
 });

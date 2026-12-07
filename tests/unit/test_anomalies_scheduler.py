@@ -82,6 +82,20 @@ def test_city_profile_does_not_false_positive() -> None:
     assert fired == []
 
 
+def test_slow_pid_is_polled_while_fast_pids_stay_due() -> None:
+    clock = VirtualClock()
+    source = _Slow()
+    sched = Scheduler(source=source, clock=clock, max_utilization=0.85, a_max_period_s=1.0)  # type: ignore[arg-type]
+    sched.set_pids([("RPM", "A", True), ("SPEED", "A", True), ("FUEL_LEVEL", "C", False)])
+    seen: list[str] = []
+    for _ in range(6):
+        sample = sched.step()
+        assert sample is not None
+        seen.append(sample.key)
+        clock.advance(3)
+    assert "FUEL_LEVEL" in seen
+
+
 def test_scheduler_keeps_speed_and_stretches() -> None:
     clock = VirtualClock()
     source = _Slow()
@@ -96,16 +110,17 @@ def test_scheduler_keeps_speed_and_stretches() -> None:
             ("INTAKE_TEMP", "B", False),
             ("FUEL_LEVEL", "C", False),
             ("ELM_VOLTAGE", "C", False),
+            ("WARMUPS_SINCE_DTC_CLEAR", "B", False),
         ]
     )
     for pid in sched.pids.values():
         pid.rtt_ms = 300
     dropped = sched.rebalance()
+    assert sched.pids["WARMUPS_SINCE_DTC_CLEAR"].period_s >= 120
     assert "SPEED" in sched.pids
     assert sched.pids["SPEED"].period_s <= 1.0
     assert sched.pids["SPEED"].period_s >= 0.5
-    # Budget was oversubscribed at a 300 ms RTT, so tier B was stretched or dropped.
-    if "COOLANT_TEMP" in sched.pids:
-        assert sched.pids["COOLANT_TEMP"].period_s > 2.0
-    else:
-        assert "COOLANT_TEMP" in dropped
+    # A slow link stretches tier B. It does not drop the gauge.
+    assert "COOLANT_TEMP" in sched.pids
+    assert sched.pids["COOLANT_TEMP"].period_s > 2.0
+    assert dropped == []

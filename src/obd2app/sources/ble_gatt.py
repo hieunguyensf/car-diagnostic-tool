@@ -45,6 +45,12 @@ def select_elm_channel(
             )
         return ElmChannel(service_uuid or "", write_uuid, notify_uuid)
 
+    # Confirmed on a Vgate iCar Pro 2S (IOS-Vlink): service 0x18F0,
+    # notify 0x2AF0, write 0x2AF1. Prefer that pair when the device offers it.
+    preferred = _preferred_vgate(chars)
+    if preferred is not None:
+        return preferred
+
     grouped: dict[str, list[GattChar]] = {}
     for char in chars:
         if _sig_service(char.service_uuid):
@@ -60,6 +66,20 @@ def select_elm_channel(
         "Run `python -m obd2app.ble_dump` and set bluetooth.write_uuid and bluetooth.notify_uuid "
         "from that listing."
     )
+
+
+def _preferred_vgate(chars: list[GattChar]) -> ElmChannel | None:
+    notify = next((item for item in chars if _uuid16(item.uuid) == 0x2AF0), None)
+    write = next((item for item in chars if _uuid16(item.uuid) == 0x2AF1), None)
+    if notify is None or write is None:
+        return None
+    if _uuid16(notify.service_uuid) not in {None, 0x18F0}:
+        return None
+    if "notify" not in notify.properties and "indicate" not in notify.properties:
+        return None
+    if not (write.properties & _WRITE):
+        return None
+    return ElmChannel(notify.service_uuid or write.service_uuid, write.uuid, notify.uuid)
 
 
 def _sig_service(uuid: str) -> bool:

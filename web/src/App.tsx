@@ -202,6 +202,8 @@ const HERO = [
   ["COOLANT_TEMP", "Coolant"],
 ] as const;
 
+const GAUGE_SKIP = new Set(["STATUS", "STATUS_DRIVE_CYCLE"]);
+
 function useNow(): number {
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -239,7 +241,9 @@ function Dashboard() {
   const derived = useGarage((s) => s.derived);
   const notice = useGarage((s) => s.notice);
   const known = new Set(pids.map((pid) => pid.key));
-  const rest = pids.filter((pid) => !HERO.some(([key]) => key === pid.key) && pid.in_catalog);
+  const rest = pids.filter(
+    (pid) => !HERO.some(([key]) => key === pid.key) && pid.in_catalog && !GAUGE_SKIP.has(pid.key),
+  );
   return (
     <section aria-labelledby="dash-title">
       <VehicleCard
@@ -367,6 +371,8 @@ function Diagnostics() {
     setReady(await api("/api/readiness/refresh", { method: "POST" }));
   }
   const stored = (report?.stored as Record<string, unknown>[] | undefined) ?? [];
+  const pending = (report?.pending as Record<string, unknown>[] | undefined) ?? [];
+  const mil = report?.mil === true;
   const monitors = (ready?.monitors as Record<string, { available: boolean; complete: boolean }> | undefined) ?? {};
   const verdict = ready?.verdict as { wording?: string; reference?: string } | null;
   return (
@@ -388,14 +394,14 @@ function Diagnostics() {
           {error}
         </p>
       )}
+      {report && stored.length === 0 && pending.length === 0 && (
+        <p role="status">No stored or pending codes · MIL {mil ? "on" : "off"}</p>
+      )}
       {stored.map((code) => (
-        <article className="card" key={String(code.code)}>
-          <h2>
-            {String(code.code)} {code.title ? String(code.title) : "Manufacturer-specific or unlisted"}
-          </h2>
-          <p>{code.description ? String(code.description) : "Search your manual for this code."}</p>
-          <p className="footer-note">Hints only — your factory manual is the source of truth.</p>
-        </article>
+        <CodeCard key={`stored-${String(code.code)}`} code={code} kind="Stored" />
+      ))}
+      {pending.map((code) => (
+        <CodeCard key={`pending-${String(code.code)}`} code={code} kind="Pending" />
       ))}
       {verdict && (
         <article className="card">
@@ -427,6 +433,18 @@ function Diagnostics() {
       )}
       <ClearDialog />
     </section>
+  );
+}
+
+function CodeCard({ code, kind }: { code: Record<string, unknown>; kind: string }) {
+  return (
+    <article className="card">
+      <h2>
+        {kind} {String(code.code)} {code.title ? String(code.title) : "Manufacturer-specific or unlisted"}
+      </h2>
+      <p>{code.description ? String(code.description) : "Search your manual for this code."}</p>
+      <p className="footer-note">Hints only — your factory manual is the source of truth.</p>
+    </article>
   );
 }
 
@@ -497,6 +515,14 @@ function indexing(row: ManualRow | null): boolean {
   return row?.status === "indexing" || row?.status === "new";
 }
 
+function pageLabel(start: unknown, end: unknown): string {
+  const a = Number(start);
+  const b = Number(end);
+  if (!Number.isFinite(a)) return "page";
+  if (!Number.isFinite(b) || a === b) return `page ${a}`;
+  return `pages ${a}–${b}`;
+}
+
 function Manual() {
   const [q, setQ] = useState("hub nut torque");
   const [manuals, setManuals] = useState<ManualRow[] | null>(null);
@@ -504,7 +530,9 @@ function Manual() {
   const [results, setResults] = useState<Record<string, unknown>[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
+  const [viewer, setViewer] = useState<{ page: number; heading: string; zoom: number } | null>(null);
   const ready = active?.status === "ready";
+  const pageCount = active?.page_count ?? 0;
   useEffect(() => {
     let stop = false;
     let timer = 0;
@@ -541,6 +569,7 @@ function Manual() {
       return;
     }
     setResults(null);
+    setViewer(null);
     setNote(null);
     setActive({ id: payload.id, status: "indexing", pages_done: 0, page_count: null });
     setWatch((value) => value + 1);
@@ -603,15 +632,116 @@ function Manual() {
       </search>
       {results !== null && results.length === 0 && <p role="status">No matches</p>}
       {results?.map((hit) => (
-        <article className="card" key={String(hit.chunk_id)}>
+        <button
+          type="button"
+          className="card result"
+          key={String(hit.chunk_id)}
+          onClick={() =>
+            setViewer({
+              page: Number(hit.page_start) || 1,
+              heading: String(hit.heading || "Section"),
+              zoom: 1.5,
+            })
+          }
+        >
           <strong>{String(hit.heading || "Section")}</strong>
-          <p>
-            pages {String(hit.page_start)}–{String(hit.page_end)}
-          </p>
+          <p>{pageLabel(hit.page_start, hit.page_end)}</p>
           <Snippet html={String(hit.snippet_html ?? "")} />
-        </article>
+        </button>
       ))}
+      {viewer && active && (
+        <PageDialog
+          manualId={active.id}
+          pageCount={pageCount}
+          viewer={viewer}
+          onChange={setViewer}
+          onClose={() => setViewer(null)}
+        />
+      )}
     </section>
+  );
+}
+
+function PageDialog({
+  manualId,
+  pageCount,
+  viewer,
+  onChange,
+  onClose,
+}: {
+  manualId: number;
+  pageCount: number;
+  viewer: { page: number; heading: string; zoom: number };
+  onChange: (next: { page: number; heading: string; zoom: number }) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const dialog = document.getElementById("manual-page");
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    if (!dialog.open) dialog.showModal();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") onChange({ ...viewer, page: Math.max(1, viewer.page - 1) });
+      if (event.key === "ArrowRight") {
+        const cap = pageCount > 0 ? pageCount : viewer.page + 1;
+        onChange({ ...viewer, page: Math.min(cap, viewer.page + 1) });
+      }
+    };
+    dialog.addEventListener("keydown", onKey);
+    const onDialogClose = () => onClose();
+    dialog.addEventListener("close", onDialogClose);
+    return () => {
+      dialog.removeEventListener("keydown", onKey);
+      dialog.removeEventListener("close", onDialogClose);
+    };
+  }, [viewer, pageCount, onChange, onClose]);
+  return (
+    <dialog id="manual-page" aria-labelledby="page-view-title">
+      <h2 id="page-view-title">{viewer.heading}</h2>
+      <p>{pageLabel(viewer.page, viewer.page)}</p>
+      <div className="row">
+        <button
+          type="button"
+          onClick={() => onChange({ ...viewer, page: Math.max(1, viewer.page - 1) })}
+          disabled={viewer.page <= 1}
+        >
+          Previous page
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const cap = pageCount > 0 ? pageCount : viewer.page + 1;
+            onChange({ ...viewer, page: Math.min(cap, viewer.page + 1) });
+          }}
+          disabled={pageCount > 0 && viewer.page >= pageCount}
+        >
+          Next page
+        </button>
+        <button type="button" onClick={() => onChange({ ...viewer, zoom: Math.min(2.5, viewer.zoom + 0.5) })}>
+          Zoom in
+        </button>
+        <button type="button" onClick={() => onChange({ ...viewer, zoom: Math.max(0.75, viewer.zoom - 0.5) })}>
+          Zoom out
+        </button>
+        <a href={`/api/manual/${manualId}/file#page=${viewer.page}`} target="_blank" rel="noreferrer">
+          Open PDF at this page
+        </a>
+        <button
+          type="button"
+          autoFocus
+          onClick={() => {
+            const dialog = document.getElementById("manual-page");
+            if (dialog instanceof HTMLDialogElement) dialog.close();
+          }}
+        >
+          Close
+        </button>
+      </div>
+      <img
+        className="page-view"
+        alt={`Manual page ${viewer.page}`}
+        src={`/api/manual/${manualId}/page/${viewer.page}.png?scale=${viewer.zoom}`}
+      />
+    </dialog>
   );
 }
 
@@ -671,6 +801,14 @@ function Settings() {
   const [transport, setTransport] = useState<"usb" | "bluetooth">("usb");
   const [kind, setKind] = useState<"spp" | "ble">("spp");
   const [ports, setPorts] = useState<HostPort[]>([]);
+  useEffect(() => {
+    void api<{ transport?: string; bluetooth_kind?: string; device_name?: string }>("/api/connection").then(
+      (body) => {
+        if (body.transport === "usb" || body.transport === "bluetooth") setTransport(body.transport);
+        if (body.bluetooth_kind === "spp" || body.bluetooth_kind === "ble") setKind(body.bluetooth_kind);
+      },
+    );
+  }, []);
   async function scanPorts() {
     try {
       const body = await api<{ details: HostPort[] }>("/api/connection/ports");
@@ -728,10 +866,10 @@ function Settings() {
     <section>
       <h1>Settings</h1>
       <p className="footer-note">
-        USB (OBDLink EX) needs the FTDI VCP driver, then a <code>cu.usbserial</code> port. The Vgate iCar Pro
-        2S also speaks classic Bluetooth: pair <strong>Android-Vlink</strong> with PIN 1234 and choose the{" "}
-        <code>cu.</code> port. The matching <code>tty.</code> port waits for a carrier signal and often hangs.
-        BLE (<strong>IOS-Vlink</strong>) is experimental.
+        On a Mac, use BLE <strong>IOS-Vlink</strong>. Classic SPP (<code>cu.Android-Vlink</code>) produced
+        no bytes on macOS 26. USB (OBDLink EX) still needs the FTDI driver and a <code>cu.usbserial</code> port.
+        If bleak says the Bluetooth device is turned off, quit and reopen Terminal after granting Bluetooth
+        permission.
       </p>
       {message && <p role="status">{message}</p>}
       <form className="stack" aria-labelledby="adapter-title" onSubmit={(event) => event.preventDefault()}>
@@ -784,11 +922,11 @@ function Settings() {
                 checked={kind === "ble"}
                 onChange={() => setKind("ble")}
               />
-              <label htmlFor="bt-ble">BLE, experimental, IOS-Vlink</label>
+              <label htmlFor="bt-ble">BLE, IOS-Vlink (use this on a Mac)</label>
             </div>
             <p id="ble-note" className="port-note">
-              IOS-Vlink does not pair in System Settings. Install the optional BLE extra, then{" "}
-              <code>python -m obd2app.ble_dump</code> if you need to see the GATT services.
+              IOS-Vlink does not pair in System Settings. The Vgate service is 18F0, notify 2AF0, write 2AF1.
+              If connect says Bluetooth is turned off, restart Terminal after allowing Bluetooth.
             </p>
           </fieldset>
         )}

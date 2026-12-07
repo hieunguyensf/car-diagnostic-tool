@@ -34,6 +34,7 @@ async def live(ws: WebSocket) -> None:
                 ],
             }
         )
+    await ws.send_json(session.derived_view())
     sender = asyncio.create_task(_pump(ws, queue))
     try:
         while True:

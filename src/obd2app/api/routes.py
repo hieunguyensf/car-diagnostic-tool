@@ -173,6 +173,23 @@ def ports(request: Request) -> dict[str, object]:
         ).scan_ports()
     discovered = [item.path for item in list_host_ports()]
     details = [item.as_dict() for item in classify_ports([*discovered, *extra])]
+    adapter = session.cfg.adapter
+    if adapter.transport == "bluetooth" and adapter.bluetooth.kind == "ble":
+        from obd2app.sources.link import advertised_name
+
+        name = advertised_name(adapter.bluetooth)
+        details.insert(
+            0,
+            {
+                "path": f"ble://{name}",
+                "kind": "ble",
+                "preferred": True,
+                "note": (
+                    f"BLE device {name}. macOS does not give this adapter a serial port; "
+                    "the app connects to it directly."
+                ),
+            },
+        )
     if session.mode != "live":
         details.insert(
             0,
