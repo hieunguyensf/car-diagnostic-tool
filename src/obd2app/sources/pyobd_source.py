@@ -8,7 +8,7 @@ probe, because python-OBD 0.7.3 has no command for it and would otherwise refuse
 from __future__ import annotations
 
 import time
-from typing import cast
+from typing import Any, cast
 
 import obd
 from obd import OBDCommand
@@ -80,6 +80,8 @@ class PyObdSource:
         fast: bool,
         timeout_s: float,
         check_voltage: bool,
+        connect_timeout_s: float | None = None,
+        wake_on_connect: bool = False,
         catalog: dict[str, CatalogEntry] | None = None,
     ) -> None:
         self._port = None if port in (None, "auto") else port
@@ -87,6 +89,8 @@ class PyObdSource:
         self._protocol = protocol
         self._fast = fast
         self._timeout = timeout_s
+        self._connect_timeout = connect_timeout_s
+        self._wake = wake_on_connect
         self._check_voltage = check_voltage
         self.catalog = catalog if catalog is not None else load_catalog()
         self._conn: obd.OBD | None = None
@@ -94,14 +98,20 @@ class PyObdSource:
         self._info = ConnectionInfo(state="NOT_CONNECTED", mode="live")
 
     def connect(self) -> ConnectionInfo:
+        # Bluetooth uses a longer timeout for the sleeping adapter's ATZ and
+        # protocol search, then a shorter one for live queries.
+        opening = self._timeout if self._connect_timeout is None else self._connect_timeout
         self._conn = obd.OBD(
             portstr=self._port,
             baudrate=self._baud,
             protocol=self._protocol,
             fast=self._fast,
-            timeout=self._timeout,
+            timeout=opening,
             check_voltage=self._check_voltage,
+            start_low_power=self._wake,
         )
+        if self._connect_timeout is not None and opening > self._timeout:
+            apply_query_timeout(self._conn, self._timeout)
         self._info = self._snapshot()
         if self.status() == "CAR_CONNECTED":
             self._probe_odometer()
@@ -354,6 +364,18 @@ def _canonicalize(key: str, value: object) -> float | str | bool | None:
     if isinstance(value, tuple):
         return " ".join(str(part) for part in value if part)
     return str(value)
+
+
+def apply_query_timeout(conn: Any, seconds: float) -> None:
+    """After a slow connect, stop each live read from using that same long wait."""
+    conn.timeout = seconds
+    interface = getattr(conn, "interface", None)
+    if interface is None:
+        return
+    interface.timeout = seconds
+    port = getattr(interface, "_ELM327__port", None)
+    if port is not None and hasattr(port, "timeout"):
+        port.timeout = seconds
 
 
 def library_commands() -> list[tuple[str, str]]:

@@ -46,15 +46,31 @@ def main() -> None:
             seed=cfg.sim.seed,
         )
     else:
+        from obd2app.sources.link import live_link
         from obd2app.sources.pyobd_source import PyObdSource
 
+        link = live_link(cfg.adapter)
+        if link.ble:
+            print(
+                json.dumps(
+                    {
+                        "error": (
+                            "BLE is experimental. Start the app and choose BLE there, "
+                            "or run python -m obd2app.ble_dump first."
+                        )
+                    }
+                )
+            )
+            return
         source = PyObdSource(
-            port=cfg.adapter.port,
-            baudrate=cfg.adapter.baudrate,
-            protocol=cfg.adapter.protocol,
-            fast=cfg.adapter.fast,
-            timeout_s=cfg.adapter.timeout_s,
-            check_voltage=cfg.adapter.check_voltage,
+            port=link.port,
+            baudrate=link.baudrate,
+            protocol=link.protocol,
+            fast=link.fast,
+            timeout_s=link.query_timeout_s,
+            connect_timeout_s=link.connect_timeout_s,
+            wake_on_connect=link.wake_on_connect,
+            check_voltage=link.check_voltage,
         )
     print(json.dumps(_report(source), indent=2))
 

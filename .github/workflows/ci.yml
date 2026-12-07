@@ -17,7 +17,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10          # verify tag exists when copying
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv python install ${{ matrix.python }}
       - run: uv sync --all-extras --dev --python ${{ matrix.python }}
       - run: uv run ruff check .
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: uv sync --all-extras --dev

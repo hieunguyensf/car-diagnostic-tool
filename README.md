@@ -36,7 +36,7 @@ chmod +x scripts/dev.sh
 OBD2APP_MODE=live uv run uvicorn obd2app.main:app
 ```
 
-Bluetooth serial on macOS is a poor fit for python-OBD. Use the USB EX on a Mac. See `docs/adapters.md`.
+Hieu's adapter is a Vgate iCar Pro 2S. On a Mac, pair **Android-Vlink** (classic Bluetooth, PIN `1234`), then use the `/dev/cu.*` port it creates. `/dev/cu.*` is the call-out device and does not wait for carrier. `/dev/tty.*` is the dial-in twin and often hangs, so the port scan marks it as the one to avoid. Settings → Scan ports lists them, and so does `GET /api/connection/ports`. The **IOS-Vlink** BLE identity is experimental (`uv sync --extra ble`, then `python -m obd2app.ble_dump`). USB OBDLink EX setup is unchanged. Details, the sleep/wake behavior, and the Raspberry Pi `bluetoothctl` steps are in `docs/adapters.md` and `docs/pi-setup.md`.
 
 ## Tests
 

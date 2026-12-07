@@ -27,13 +27,15 @@ from obd2app.services.odometer import OdometerService
 from obd2app.services.readiness import evaluate
 from obd2app.settings import AppConfig, VehicleProfile, data_dir
 from obd2app.sources.base import DtcRaw, Sample, StatusSnapshot
+from obd2app.sources.ble_bridge import SocketBridge
+from obd2app.sources.link import backoff_delay, live_link
 from obd2app.sources.pyobd_source import PyObdSource
 from obd2app.sources.replay_source import ReplaySource
 from obd2app.sources.sim_source import SimSource
 from obd2app.units import mi_to_km
 
 HINTS = {
-    "NOT_CONNECTED": "Plug in the adapter. On a Mac, install the FTDI VCP driver and check that /dev/cu.usbserial appears.",
+    "NOT_CONNECTED": "No adapter yet. USB: FTDI driver, then /dev/cu.usbserial. Bluetooth: pair Android-Vlink (PIN 1234) and choose the cu. port, not tty.",
     "ELM_CONNECTED": "Adapter OK but not seeing the car: is it fully seated in the OBD port?",
     "OBD_CONNECTED": "Ignition off / ECU asleep. Turn the ignition ON (engine off is fine for codes and readiness).",
     "CAR_CONNECTED": "Talking to the vehicle.",
@@ -78,6 +80,8 @@ class Session:
         self.mode: str = cfg.adapter.mode
         self.source: SimSource | ReplaySource | PyObdSource | None = None
         self.scheduler: Scheduler | None = None
+        self._ble_bridge: SocketBridge | None = None
+        self._reconnect_attempt = 0
         self.loop: asyncio.AbstractEventLoop | None = None
         self._ws: list[asyncio.Queue[dict[str, object]]] = []
         self._ws_lock = threading.Lock()
@@ -214,11 +218,21 @@ class Session:
         if self._thread is not None:
             self._thread.join(timeout=2)
         self._finish_capture()
+        self._close_source()
+
+    def _close_source(self) -> None:
         source = self.source
-        if source is not None:
+        self.source = None
+        self.scheduler = None
+        if source is not None and hasattr(source, "close"):
             source.close()
+        bridge = self._ble_bridge
+        self._ble_bridge = None
+        if bridge is not None:
+            bridge.close()
 
     def _open_source(self) -> None:
+        self._close_source()
         mode = self.mode
         source: SimSource | ReplaySource | PyObdSource
         if mode == "replay":
@@ -232,13 +246,28 @@ class Session:
                 loop=self.cfg.replay.loop,
             )
         elif mode == "live":
+            link = live_link(self.cfg.adapter)
+            port = link.port
+            if link.ble:
+                from obd2app.sources.ble_link import open_experimental_ble
+
+                _ignored, bridge = open_experimental_ble(
+                    link.ble_name,
+                    service_uuid=link.service_uuid,
+                    write_uuid=link.write_uuid,
+                    notify_uuid=link.notify_uuid,
+                )
+                self._ble_bridge = bridge
+                port = bridge.url
             source = PyObdSource(
-                port=self.cfg.adapter.port,
-                baudrate=self.cfg.adapter.baudrate,
-                protocol=self.cfg.adapter.protocol,
-                fast=self.cfg.adapter.fast,
-                timeout_s=self.cfg.adapter.timeout_s,
-                check_voltage=self.cfg.adapter.check_voltage,
+                port=port,
+                baudrate=link.baudrate,
+                protocol=link.protocol,
+                fast=link.fast,
+                timeout_s=link.query_timeout_s,
+                connect_timeout_s=link.connect_timeout_s,
+                wake_on_connect=link.wake_on_connect,
+                check_voltage=link.check_voltage,
                 catalog=self.catalog,
             )
         else:
@@ -268,6 +297,30 @@ class Session:
         )
         self.scheduler = scheduler
         self._retarget_polls()
+
+    def _reconnect_live(self, message: str) -> None:
+        """Close and open again. A fresh open is what wakes a Vgate that slept."""
+        retry = self.cfg.adapter.reconnect
+        delay = backoff_delay(
+            self._reconnect_attempt,
+            retry.initial_delay_s,
+            retry.max_delay_s,
+            retry.multiplier,
+        )
+        self._reconnect_attempt += 1
+        self._publish(
+            {"type": "error", "code": "adapter_lost", "message": message, "retry_s": delay}
+        )
+        self.clock.sleep(delay)
+        if self._stop.is_set() or self.mode != "live":
+            return
+        try:
+            self._open_source()
+        except Exception as exc:
+            self._publish({"type": "error", "code": "adapter_lost", "message": str(exc)})
+            return
+        if self.source is not None and self.source.status() != "NOT_CONNECTED":
+            self._reconnect_attempt = 0
 
     def _retarget_polls(self) -> None:
         if self.scheduler is None or self.source is None:
@@ -319,8 +372,20 @@ class Session:
             try:
                 sample = scheduler.step()
             except Exception as exc:
-                self._publish({"type": "error", "code": "adapter_lost", "message": str(exc)})
-                self.clock.sleep(self.cfg.adapter.reconnect.initial_delay_s)
+                if self.mode == "live":
+                    self._reconnect_live(str(exc))
+                else:
+                    self._publish({"type": "error", "code": "adapter_lost", "message": str(exc)})
+                    self.clock.sleep(self.cfg.adapter.reconnect.initial_delay_s)
+                continue
+            if (
+                self.mode == "live"
+                and self.source is not None
+                and self.source.status() == "NOT_CONNECTED"
+            ):
+                self._reconnect_live(
+                    "Adapter link dropped. A new connection wakes a Vgate that slept while the hybrid was sitting."
+                )
                 continue
             if sample is not None:
                 self._on_sample(sample)
@@ -575,6 +640,8 @@ class Session:
             "voltage_v": info.voltage_v if info else None,
             "supported_count": info.supported_count if info else 0,
             "mode": self.mode,
+            "transport": self.cfg.adapter.transport,
+            "bluetooth_kind": self.cfg.adapter.bluetooth.kind,
             "hint": HINTS.get(state, ""),
             "ladder": ["NOT_CONNECTED", "ELM_CONNECTED", "OBD_CONNECTED", "CAR_CONNECTED"],
         }
@@ -621,8 +688,6 @@ class Session:
     ) -> dict[str, object]:
         if mode not in {"live", "sim", "replay"}:
             raise AppError(422, "bad_mode", "mode must be live, sim, or replay")
-        if self.source is not None and hasattr(self.source, "close"):
-            self.source.close()
         self.mode = mode
         if mode == "live":
             self.cfg.adapter.mode = "live"
@@ -634,7 +699,10 @@ class Session:
             self.cfg.sim.scenario = scenario
         if file:
             self.cfg.replay.file = file
-        self._open_source()
+        try:
+            self._open_source()
+        except Exception as exc:
+            raise AppError(502, "adapter", str(exc)) from exc
         return self.connection_view()
 
     def read_codes(self) -> dict[str, object]:

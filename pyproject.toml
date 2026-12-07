@@ -19,6 +19,9 @@ dependencies = [
   "python-multipart>=0.0.20",
 ]
 
+[project.optional-dependencies]
+ble = ["bleak>=0.22,<1"]
+
 [dependency-groups]
 dev = [
   "pytest>=8",
@@ -35,6 +38,7 @@ dev = [
 [project.scripts]
 obd2app = "obd2app.__main__:main"
 obd2-probe = "obd2app.probe:main"
+obd2-ble-dump = "obd2app.ble_dump:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -67,6 +71,8 @@ warn_unused_ignores = true
 module = [
   "obd",
   "obd.*",
+  "bleak",
+  "bleak.*",
   "pdfplumber",
   "pdfplumber.*",
   "pypdfium2",

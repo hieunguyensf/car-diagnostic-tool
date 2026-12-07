@@ -1,15 +1,26 @@
 # Copy to config/config.yaml. That file is gitignored.
 adapter:
   mode: sim
-  port: auto
+  transport: usb          # usb | bluetooth
+  port: auto              # /dev/cu.Android-Vlink after pairing, or /dev/cu.usbserial-*
   baudrate: null
   protocol: null
-  fast: true
-  timeout_s: 0.1
+  fast: true              # bluetooth forces this off
+  timeout_s: 0.1          # bluetooth raises the live-query wait to at least 2s
+  connect_timeout_s: null # bluetooth uses at least 8s for the first ATZ / protocol search
   check_voltage: true
+  wake_on_connect: false  # bluetooth turns this on; a space wakes a sleeping Vgate
+  bluetooth:
+    kind: spp             # spp (classic Android-Vlink) | ble (experimental IOS-Vlink)
+    device_name: Android-Vlink
+    pin: "1234"           # OS pairing PIN. The app does not send it.
+    service_uuid: null    # BLE only. Leave null to discover.
+    write_uuid: null
+    notify_uuid: null
   reconnect:
     initial_delay_s: 1
     max_delay_s: 30
+    multiplier: 2
 sim:
   scenario: city_loop
   vehicle_class: ford_maverick_2024_hybrid

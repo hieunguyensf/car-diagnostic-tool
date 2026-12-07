@@ -21,16 +21,34 @@ class ConfigError(Exception):
 class ReconnectConfig(BaseModel):
     initial_delay_s: float = 1.0
     max_delay_s: float = 30.0
+    multiplier: float = 2.0
+
+
+class BluetoothConfig(BaseModel):
+    """Classic SPP is a serial port after the OS pairs. BLE is experimental."""
+
+    kind: Literal["spp", "ble"] = "spp"
+    device_name: str = "Android-Vlink"
+    pin: str = "1234"
+    # Empty UUIDs mean "discover at connect". Fill them only after ble_dump.
+    service_uuid: str | None = None
+    write_uuid: str | None = None
+    notify_uuid: str | None = None
 
 
 class AdapterConfig(BaseModel):
     mode: Literal["live", "sim", "replay"] = "sim"
+    transport: Literal["usb", "bluetooth"] = "usb"
     port: str = "auto"
     baudrate: int | None = None
     protocol: str | None = None
     fast: bool = True
     timeout_s: float = 0.1
+    # Used for the first ATZ and protocol search. Bluetooth raises this in live_link().
+    connect_timeout_s: float | None = None
     check_voltage: bool = True
+    wake_on_connect: bool = False
+    bluetooth: BluetoothConfig = Field(default_factory=BluetoothConfig)
     reconnect: ReconnectConfig = Field(default_factory=ReconnectConfig)
 
 
@@ -346,6 +364,12 @@ def load_config() -> AppConfig:
     mode = os.environ.get("OBD2APP_MODE")
     if mode in ("live", "sim", "replay"):
         cfg.adapter.mode = mode  # type: ignore[assignment]  # narrowed above
+    transport = os.environ.get("OBD2APP_TRANSPORT")
+    if transport in ("usb", "bluetooth"):
+        cfg.adapter.transport = transport  # type: ignore[assignment]
+    kind = os.environ.get("OBD2APP_BT_KIND")
+    if kind in ("spp", "ble"):
+        cfg.adapter.bluetooth.kind = kind  # type: ignore[assignment]
     scenario = os.environ.get("OBD2APP_SIM_SCENARIO")
     if scenario:
         cfg.sim.scenario = scenario

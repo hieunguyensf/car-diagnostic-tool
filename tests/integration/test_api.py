@@ -192,7 +192,9 @@ def test_capture_settings_fillup_export(client: TestClient) -> None:
     assert vehicle["year"] == 2024
     assert vehicle["powertrain"]["hybrid"] is True
     assert vehicle["fuel"]["tank_gal"] == 13.8
-    assert client.get("/api/connection/ports").json()["ports"]
+    listed = client.get("/api/connection/ports").json()
+    assert "sim://local" in listed["ports"]
+    assert listed["details"][0]["kind"] == "sim"
 
 
 def test_checklists_and_tires(client: TestClient) -> None:

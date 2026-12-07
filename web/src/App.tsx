@@ -585,10 +585,44 @@ function Offroad() {
   );
 }
 
+type HostPort = { path: string; kind: string; preferred: boolean; note: string };
+
 function Settings() {
   const units = useGarage((s) => s.units);
   const setUnits = useGarage((s) => s.setUnits);
   const [message, setMessage] = useState<string | null>(null);
+  const [transport, setTransport] = useState<"usb" | "bluetooth">("usb");
+  const [kind, setKind] = useState<"spp" | "ble">("spp");
+  const [ports, setPorts] = useState<HostPort[]>([]);
+  async function scanPorts() {
+    try {
+      const body = await api<{ details: HostPort[] }>("/api/connection/ports");
+      setPorts(body.details);
+      setMessage(body.details.length ? "Ports updated." : "No serial ports found.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Port scan failed.");
+    }
+  }
+  async function choosePort(path: string) {
+    try {
+      const ble = transport === "bluetooth" && kind === "ble";
+      await api("/api/connection/connect", {
+        method: "POST",
+        body: JSON.stringify({
+          ...(ble ? {} : { port: path }),
+          transport,
+          bluetooth_kind: transport === "bluetooth" ? kind : "spp",
+        }),
+      });
+      setMessage(
+        ble
+          ? "Saved experimental BLE (IOS-Vlink). GATT services are discovered when the mode is live. Install bleak with uv sync --extra ble."
+          : `Saved ${path}. It is used when the mode is live. On a Mac, pick the cu. port, not tty.`,
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not apply that port.");
+    }
+  }
   async function saveUnits(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -617,10 +651,89 @@ function Settings() {
     <section>
       <h1>Settings</h1>
       <p className="footer-note">
-        On a Mac with an OBDLink EX, install the FTDI VCP driver, then choose the usbserial port. Bluetooth
-        serial on macOS is unreliable; USB is the path this app expects.
+        USB (OBDLink EX) needs the FTDI VCP driver, then a <code>cu.usbserial</code> port. The Vgate iCar Pro
+        2S also speaks classic Bluetooth: pair <strong>Android-Vlink</strong> with PIN 1234 and choose the{" "}
+        <code>cu.</code> port. The matching <code>tty.</code> port waits for a carrier signal and often hangs.
+        BLE (<strong>IOS-Vlink</strong>) is experimental.
       </p>
       {message && <p role="status">{message}</p>}
+      <form className="stack" aria-labelledby="adapter-title" onSubmit={(event) => event.preventDefault()}>
+        <h2 id="adapter-title">Adapter</h2>
+        <fieldset>
+          <legend>Connection</legend>
+          <div className="choice">
+            <input
+              id="transport-usb"
+              type="radio"
+              name="transport"
+              value="usb"
+              checked={transport === "usb"}
+              onChange={() => setTransport("usb")}
+            />
+            <label htmlFor="transport-usb">USB serial</label>
+          </div>
+          <div className="choice">
+            <input
+              id="transport-bt"
+              type="radio"
+              name="transport"
+              value="bluetooth"
+              checked={transport === "bluetooth"}
+              onChange={() => setTransport("bluetooth")}
+            />
+            <label htmlFor="transport-bt">Bluetooth</label>
+          </div>
+        </fieldset>
+        {transport === "bluetooth" && (
+          <fieldset>
+            <legend>Bluetooth identity</legend>
+            <div className="choice">
+              <input
+                id="bt-spp"
+                type="radio"
+                name="bt-kind"
+                value="spp"
+                checked={kind === "spp"}
+                onChange={() => setKind("spp")}
+              />
+              <label htmlFor="bt-spp">Classic SPP, Android-Vlink (PIN 1234)</label>
+            </div>
+            <div className="choice">
+              <input
+                id="bt-ble"
+                type="radio"
+                name="bt-kind"
+                value="ble"
+                checked={kind === "ble"}
+                onChange={() => setKind("ble")}
+              />
+              <label htmlFor="bt-ble">BLE, experimental, IOS-Vlink</label>
+            </div>
+            <p id="ble-note" className="port-note">
+              IOS-Vlink does not pair in System Settings. Install the optional BLE extra, then{" "}
+              <code>python -m obd2app.ble_dump</code> if you need to see the GATT services.
+            </p>
+          </fieldset>
+        )}
+        <button type="button" onClick={() => void scanPorts()}>
+          Scan ports
+        </button>
+        {transport === "bluetooth" && kind === "ble" && (
+          <button type="button" onClick={() => void choosePort("ble://IOS-Vlink")}>
+            Connect experimental BLE
+          </button>
+        )}
+        <ul className="port-list">
+          {ports.map((port) => (
+            <li key={port.path}>
+              <button type="button" onClick={() => void choosePort(port.path)}>
+                {port.preferred ? "Use" : "Avoid"} {port.path}
+              </button>
+              <p className="port-note">{port.note}</p>
+            </li>
+          ))}
+        </ul>
+      </form>
       <form className="stack" onSubmit={(event) => void saveUnits(event)}>
         <h2>Units</h2>
         <label htmlFor="distance">

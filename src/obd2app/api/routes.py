@@ -111,6 +111,8 @@ class TireBody(BaseModel):
 class ConnectBody(BaseModel):
     port: str | None = None
     protocol: str | None = None
+    transport: str | None = None
+    bluetooth_kind: str | None = None
 
 
 @router.get("/health")
@@ -137,6 +139,10 @@ def connect(request: Request, body: ConnectBody | None = None) -> dict[str, obje
         session.cfg.adapter.port = body.port
     if body and body.protocol:
         session.cfg.adapter.protocol = body.protocol
+    if body and body.transport in ("usb", "bluetooth"):
+        session.cfg.adapter.transport = body.transport  # type: ignore[assignment]
+    if body and body.bluetooth_kind in ("spp", "ble"):
+        session.cfg.adapter.bluetooth.kind = body.bluetooth_kind  # type: ignore[assignment]
     return session.set_mode(session.mode)
 
 
@@ -150,21 +156,34 @@ def disconnect(request: Request) -> dict[str, object]:
 
 @router.get("/connection/ports")
 def ports(request: Request) -> dict[str, object]:
+    from obd2app.sources.ports import classify_ports, list_host_ports
+
     session = _session(request)
+    extra: list[str] = []
     if session.mode == "live":
         from obd2app.sources.pyobd_source import PyObdSource
 
-        return {
-            "ports": PyObdSource(
-                port=None,
-                baudrate=None,
-                protocol=None,
-                fast=True,
-                timeout_s=0.1,
-                check_voltage=False,
-            ).scan_ports()
-        }
-    return {"ports": ["sim://local", "socket://127.0.0.1:35000"]}
+        extra = PyObdSource(
+            port=None,
+            baudrate=None,
+            protocol=None,
+            fast=True,
+            timeout_s=0.1,
+            check_voltage=False,
+        ).scan_ports()
+    discovered = [item.path for item in list_host_ports()]
+    details = [item.as_dict() for item in classify_ports([*discovered, *extra])]
+    if session.mode != "live":
+        details.insert(
+            0,
+            {
+                "path": "sim://local",
+                "kind": "sim",
+                "preferred": True,
+                "note": "Built-in simulator. Switch to live to open a USB or Bluetooth adapter.",
+            },
+        )
+    return {"ports": [str(item["path"]) for item in details], "details": details}
 
 
 @router.put("/mode")
