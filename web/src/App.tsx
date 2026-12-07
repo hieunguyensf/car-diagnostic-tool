@@ -484,17 +484,53 @@ function ClearDialog() {
   );
 }
 
+type ManualRow = {
+  id: number;
+  status: string;
+  title?: string | null;
+  pages_done?: number | null;
+  page_count?: number | null;
+  error?: string | null;
+};
+
+function indexing(row: ManualRow | null): boolean {
+  return row?.status === "indexing" || row?.status === "new";
+}
+
 function Manual() {
   const [q, setQ] = useState("hub nut torque");
-  const [manualId, setManualId] = useState<number | null>(null);
-  const [results, setResults] = useState<Record<string, unknown>[]>([]);
+  const [manuals, setManuals] = useState<ManualRow[] | null>(null);
+  const [active, setActive] = useState<ManualRow | null>(null);
+  const [results, setResults] = useState<Record<string, unknown>[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [watch, setWatch] = useState(0);
+  const ready = active?.status === "ready";
   useEffect(() => {
-    void api<{ manuals: { id: number; status: string }[] }>("/api/manual").then((body) => {
-      const ready = body.manuals.find((item) => item.status === "ready");
-      if (ready) setManualId(ready.id);
-    });
-  }, []);
+    let stop = false;
+    let timer = 0;
+    const tick = async () => {
+      try {
+        const body = await api<{ manuals: ManualRow[] }>("/api/manual");
+        if (stop) return;
+        setManuals(body.manuals);
+        const latest = body.manuals[0] ?? null;
+        const live =
+          latest && indexing(latest)
+            ? await api<ManualRow>(`/api/manual/${latest.id}/status`)
+            : latest;
+        if (stop) return;
+        setActive(live);
+        if (indexing(live)) timer = window.setTimeout(() => void tick(), 700);
+      } catch (err) {
+        if (!stop) setNote(err instanceof Error ? err.message : "Could not load manuals");
+      }
+    };
+    void tick();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [watch]);
   async function upload(file: File) {
     const body = new FormData();
     body.append("file", file);
@@ -504,29 +540,21 @@ function Manual() {
       setNote(payload.error?.message ?? "Upload failed");
       return;
     }
-    setManualId(payload.id);
-    setNote("Indexing…");
-    for (let i = 0; i < 40; i += 1) {
-      const status = await api<{ status: string; error?: string }>(`/api/manual/${payload.id}/status`);
-      if (status.status === "ready") {
-        setNote("Indexed.");
-        return;
-      }
-      if (status.status === "needs_ocr" || status.status === "error") {
-        setNote(status.error ?? status.status);
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 400));
-    }
+    setResults(null);
+    setNote(null);
+    setActive({ id: payload.id, status: "indexing", pages_done: 0, page_count: null });
+    setWatch((value) => value + 1);
   }
   async function search(event: FormEvent) {
     event.preventDefault();
-    if (!manualId) return;
+    if (!ready || active == null) return;
     const body = await api<{ results: Record<string, unknown>[] }>(
-      `/api/manual/${manualId}/search?q=${encodeURIComponent(q)}`,
+      `/api/manual/${active.id}/search?q=${encodeURIComponent(q)}`,
     );
     setResults(body.results);
   }
+  const done = active?.pages_done ?? 0;
+  const total = active?.page_count ?? 0;
   return (
     <section>
       <h1>Service manual</h1>
@@ -545,6 +573,21 @@ function Manual() {
         </label>
         <button type="submit">Index PDF</button>
       </form>
+      {manuals !== null && manuals.length === 0 && !indexing(active) && (
+        <p role="status">No manual indexed yet — add a PDF above</p>
+      )}
+      {indexing(active) && (
+        <div role="status" aria-live="polite">
+          <p>
+            <span className="spinner" aria-hidden="true" />
+            {total > 0 ? `Indexing ${done} / ${total} pages` : "Indexing…"}
+          </p>
+          {total > 0 && <progress value={done} max={total} aria-label="Indexing progress" />}
+        </div>
+      )}
+      {active?.status === "needs_ocr" || active?.status === "error" ? (
+        <p role="status">{active.error ?? active.status}</p>
+      ) : null}
       {note && <p role="status">{note}</p>}
       <search>
         <form onSubmit={(event) => void search(event)} aria-labelledby="search-title">
@@ -553,12 +596,13 @@ function Manual() {
             Query
             <input id="q" value={q} onChange={(event) => setQ(event.target.value)} />
           </label>
-          <button type="submit" disabled={manualId == null}>
+          <button type="submit" disabled={!ready}>
             Search
           </button>
         </form>
       </search>
-      {results.map((hit) => (
+      {results !== null && results.length === 0 && <p role="status">No matches</p>}
+      {results?.map((hit) => (
         <article className="card" key={String(hit.chunk_id)}>
           <strong>{String(hit.heading || "Section")}</strong>
           <p>

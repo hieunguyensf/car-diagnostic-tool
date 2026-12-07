@@ -42,3 +42,24 @@ for (const viewport of [
     }
   });
 }
+
+test("manual search explains an empty library", async ({ page }) => {
+  await page.goto("/#manual");
+  await page.getByRole("button", { name: "I understand" }).click();
+  await expect(page.getByText("No manual indexed yet — add a PDF above")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search" })).toBeDisabled();
+});
+
+test("manual search says when nothing matches and shows a hit", async ({ page }) => {
+  await page.goto("/#manual");
+  await page.getByRole("button", { name: "I understand" }).click();
+  await page.getByLabel("Add a PDF").setInputFiles("../fixtures/manuals/fake_manual.pdf");
+  await page.getByRole("button", { name: "Index PDF" }).click();
+  await expect(page.getByRole("button", { name: "Search" })).toBeEnabled({ timeout: 30_000 });
+  await page.getByLabel("Query").fill("zzzznomatch");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText("No matches")).toBeVisible();
+  await page.getByLabel("Query").fill("hub nut");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByText(/hub nut/i).first()).toBeVisible();
+});
