@@ -1,4 +1,4 @@
-import { formatDistance, formatValue, gaugeStatus, isStale, DEFAULT_UNITS } from "./units";
+import { connectionLabel, formatDistance, formatValue, gaugeIsStale, gaugeStatus, isStale, DEFAULT_UNITS } from "./units";
 
 describe("units", () => {
   it("does not render null as zero", () => {
@@ -29,5 +29,9 @@ describe("units", () => {
     expect(gaugeStatus(false, false, 0)).toBe("no data");
     expect(gaugeStatus(true, true, 45)).toBe("stale · last updated 45s ago");
     expect(gaugeStatus(true, false, 1)).toBe("live");
+    expect(gaugeIsStale(2, 30, true)).toBe(true);
+    expect(gaugeIsStale(2, 30, false)).toBe(false);
+    expect(connectionLabel("CAR_CONNECTED")).toBe("Connected");
+    expect(connectionLabel("NOT_CONNECTED")).toBe("Not connected");
   });
 });

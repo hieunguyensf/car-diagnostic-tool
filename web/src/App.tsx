@@ -4,7 +4,7 @@ import { Gauge } from "./Gauge";
 import { activeHotspots } from "./hotspots";
 import { useGarage } from "./store";
 import { VehicleCard, type VehicleImage } from "./VehicleCard";
-import { formatDistance, formatMpg, type UnitPrefs } from "./units";
+import { confidenceLabel, connectionLabel, formatDistance, formatMpg, modeLabel, type UnitPrefs } from "./units";
 
 function openDialog(id: string) {
   const dialog = document.getElementById(id);
@@ -60,6 +60,7 @@ export function App() {
 
 function PrimaryNav({ page }: { page: Page }) {
   const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -81,6 +82,7 @@ function PrimaryNav({ page }: { page: Page }) {
       const fade =
         clipLeft > 0 && clipRight > 0 ? "both" : clipLeft > 0 ? "left" : clipRight > 0 ? "right" : "none";
       el.dataset.fade = fade;
+      setEdges({ left: clipLeft > 0, right: clipRight > 0 });
     };
     const current = el.querySelector('[aria-current="page"]');
     if (current instanceof HTMLElement) {
@@ -97,13 +99,33 @@ function PrimaryNav({ page }: { page: Page }) {
     };
   }, [page]);
   return (
-    <nav ref={ref} className="nav" aria-label="Primary">
-      {NAV.map(([id, label]) => (
-        <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}>
-          {label}
-        </a>
-      ))}
-    </nav>
+    <div className="nav-wrap">
+      <button
+        type="button"
+        className="nav-nudge"
+        aria-label="Earlier tabs"
+        hidden={!edges.left}
+        onClick={() => ref.current?.scrollBy({ left: -180, behavior: "smooth" })}
+      >
+        ‹
+      </button>
+      <nav ref={ref} className="nav" aria-label="Primary">
+        {NAV.map(([id, label]) => (
+          <a key={id} href={`#${id}`} aria-current={page === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      <button
+        type="button"
+        className="nav-nudge next"
+        aria-label="Later tabs"
+        hidden={!edges.right}
+        onClick={() => ref.current?.scrollBy({ left: 180, behavior: "smooth" })}
+      >
+        ›
+      </button>
+    </div>
   );
 }
 
@@ -140,14 +162,14 @@ function Topbar() {
         </div>
       </div>
       <div className="pills">
-        <span className={ok ? "pill ok" : "pill warn"}>
+        <span className={ok ? "pill ok" : connection === "RECONNECTING" ? "pill live" : "pill warn"}>
           <span className="dot" aria-hidden="true" />
-          {connection.replaceAll("_", " ")}
+          {connectionLabel(connection)}
         </span>
-        <span className="pill live">{mode.toUpperCase()}</span>
+        <span className="pill live">{modeLabel(mode)}</span>
         <span className="pill odo">
           {derived.learning
-            ? "Learning mode"
+            ? "Odometer not set"
             : `Odo ${formatDistance(derived.odometer_km_est, units, derived.uncertainty_km)}`}
         </span>
       </div>
@@ -265,7 +287,7 @@ function economyLine(
   const trip =
     derived.mpg_trip == null
       ? null
-      : `${formatMpg(derived.mpg_trip, units)} trip (${derived.mpg_method ?? "estimate"}, ${derived.confidence ?? "low"})`;
+      : `${formatMpg(derived.mpg_trip, units)} this trip (${confidenceLabel(derived.confidence)})`;
   if (derived.engine_off) {
     const electric = "Engine off — electric. Instant economy stays hidden so it does not read 0 mpg";
     return trip ? `${trip} · ${electric}` : electric;
@@ -284,8 +306,13 @@ function Dashboard() {
   const derived = useGarage((s) => s.derived);
   const notice = useGarage((s) => s.notice);
   const known = new Set(pids.map((pid) => pid.key));
+  const offline = connection !== "CAR_CONNECTED";
   const rest = pids.filter(
-    (pid) => !HERO.some(([key]) => key === pid.key) && pid.in_catalog && !GAUGE_SKIP.has(pid.key),
+    (pid) =>
+      !HERO.some(([key]) => key === pid.key) &&
+      pid.in_catalog &&
+      !GAUGE_SKIP.has(pid.key) &&
+      live[pid.key]?.v != null,
   );
   return (
     <section aria-labelledby="dash-title">
@@ -323,12 +350,13 @@ function Dashboard() {
             periodS={pids.find((pid) => pid.key === key)?.period_s ?? 0.5}
             history={history[key] ?? []}
             units={units}
+            offline={offline}
           />
         ))}
       </div>
       <p className="banner">
         Trip {formatDistance(derived.trip_km, units)} · {economyLine(derived, units)}
-        {derived.learning ? " · enter an odometer in Settings to leave learning mode" : ""}
+        {derived.learning ? " · enter the odometer in Settings to start the mileage estimate" : ""}
       </p>
       <div className="grid">
         {rest.map((pid) => (
@@ -346,6 +374,7 @@ function Dashboard() {
             periodS={pid.period_s}
             history={history[pid.key] ?? []}
             units={units}
+            offline={offline}
           />
         ))}
       </div>
@@ -354,46 +383,117 @@ function Dashboard() {
 }
 
 function Trips() {
+  const units = useGarage((s) => s.units);
+  const mode = useGarage((s) => s.mode);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
+  const [showPractice, setShowPractice] = useState(mode !== "live");
   useEffect(() => {
-    void api<{ trips: Record<string, unknown>[] }>("/api/trips").then((body) => setRows(body.trips));
-  }, []);
+    const query = showPractice ? "?include_practice=true" : "";
+    void api<{ trips: Record<string, unknown>[] }>(`/api/trips${query}`).then((body) => setRows(body.trips));
+  }, [showPractice]);
   return (
     <section>
       <h1>Trips</h1>
-      <p className="footer-note">Simulated and replay trips stay out of lifetime stats unless you say so.</p>
+      <p className="footer-note">Practice trips from the simulator stay out of lifetime stats.</p>
+      {mode === "live" && (
+        <label className="choice">
+          <input type="checkbox" checked={showPractice} onChange={(event) => setShowPractice(event.target.checked)} />
+          Show practice trips
+        </label>
+      )}
       {rows.length === 0 && <p>No trips yet. The current drive appears after the engine is seen running.</p>}
-      {rows.map((trip) => (
-        <article className="card" key={String(trip.id)}>
-          <strong>Trip {String(trip.id)}</strong>
-          <p>
-            {String(trip.data_source)} · {Number(trip.distance_km ?? 0).toFixed(2)} km · status {String(trip.status)}
-          </p>
-        </article>
-      ))}
+      {rows.map((trip) => {
+        const practice = String(trip.data_source) !== "live";
+        return (
+          <article className="card" key={String(trip.id)}>
+            <strong>{practice ? "Practice trip" : "Trip"} {String(trip.id)}</strong>
+            <p>
+              {formatDistance(Number(trip.distance_km ?? 0), units)} · {String(trip.status)}
+            </p>
+          </article>
+        );
+      })}
     </section>
   );
 }
 
+function serviceLabel(status: string): string {
+  if (status === "manual_only") return "Interval not stored";
+  if (status === "unknown_last_service") return "No service logged";
+  if (status === "due_soon") return "Due soon";
+  if (status === "overdue" || status === "due") return "Due";
+  return "On schedule";
+}
+
 function Maintenance() {
+  const units = useGarage((s) => s.units);
   const [items, setItems] = useState<Record<string, unknown>[]>([]);
   const load = () => {
     void api<{ items: Record<string, unknown>[] }>("/api/maintenance").then((body) => setItems(body.items));
   };
   useEffect(load, []);
+  async function logService(event: FormEvent<HTMLFormElement>, itemId: number) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const date = String(data.get("date") ?? "");
+    const miles = Number(data.get("miles"));
+    await api(`/api/maintenance/items/${itemId}/events`, {
+      method: "POST",
+      body: JSON.stringify({
+        odometer_miles: Number.isFinite(miles) ? miles : undefined,
+        performed_at: date ? Date.parse(`${date}T12:00:00`) : undefined,
+      }),
+    });
+    event.currentTarget.reset();
+    load();
+  }
   return (
     <section>
       <h1>Maintenance</h1>
-      <p className="footer-note">Intervals stay blank until you copy them from your manual. The app does not suggest them.</p>
-      {items.map((item) => (
-        <article className="card" key={String(item.id)}>
-          <div className="row">
-            <strong>{String(item.name)}</strong>
-            <span className={`status-${String(item.status)}`}>{String(item.status).replaceAll("_", " ")}</span>
-          </div>
-          {item.status === "manual_only" && <p>Add an interval from your manual.</p>}
-        </article>
-      ))}
+      <p className="footer-note">
+        Oil for this hybrid is capped at 10,000 miles or 12 months in the owner's manual (pages 313 and 460).
+        Other items stay blank until that manual states a mileage. Nothing here is sent to the truck.
+      </p>
+      {items.map((item) => {
+        const miles =
+          item.interval_km == null
+            ? null
+            : units.distance === "km"
+              ? `${Math.round(Number(item.interval_km)).toLocaleString("en-US")} km`
+              : `${Math.round(Number(item.interval_km) / 1.609344).toLocaleString("en-US")} mi`;
+        const months = item.interval_months == null ? null : `${String(item.interval_months)} months`;
+        const interval = [miles, months].filter(Boolean).join(" or ");
+        const lastMiles = item.last_odometer_km == null ? null : formatDistance(Number(item.last_odometer_km), units);
+        return (
+          <article className="card" key={String(item.id)}>
+            <div className="row">
+              <strong>{String(item.name)}</strong>
+              <span className={`status-${String(item.status)}`}>{serviceLabel(String(item.status))}</span>
+            </div>
+            {interval ? <p>Change by {interval}.</p> : <p>No mileage is stored for this item. Copy one from your manual if you want a reminder.</p>}
+            {item.notes ? <p className="footer-note">{String(item.notes)}</p> : null}
+            {item.oil_life_label ? (
+              <p>
+                {item.oil_life_pct == null
+                  ? String(item.oil_life_label)
+                  : `Oil life about ${Math.round(Number(item.oil_life_pct))}%. ${String(item.oil_life_label)}`}
+              </p>
+            ) : null}
+            {lastMiles ? <p>Last logged at {lastMiles}.</p> : null}
+            <form className="row" onSubmit={(event) => void logService(event, Number(item.id))}>
+              <label>
+                Date
+                <input name="date" type="date" required />
+              </label>
+              <label>
+                Odometer (miles)
+                <input name="miles" inputMode="decimal" required />
+              </label>
+              <button type="submit">Log service</button>
+            </form>
+          </article>
+        );
+      })}
     </section>
   );
 }
@@ -443,7 +543,7 @@ function Diagnostics() {
         </p>
       )}
       {report && stored.length === 0 && pending.length === 0 && (
-        <p role="status">No stored or pending codes · MIL {mil ? "on" : "off"}</p>
+        <p role="status">No stored or pending codes · Check engine light: {mil ? "on" : "off"}</p>
       )}
       {stored.map((code) => (
         <CodeCard key={`stored-${String(code.code)}`} code={code} kind="Stored" />
@@ -584,9 +684,13 @@ function indexing(row: ManualRow | null): boolean {
   return row?.status === "indexing" || row?.status === "new";
 }
 
-function pageLabel(start: unknown, end: unknown): string {
+function pageLabel(start: unknown, end: unknown, printed?: unknown): string {
+  const shown = Number(printed);
   const a = Number(start);
   const b = Number(end);
+  if (Number.isFinite(shown) && shown > 0) {
+    return `page ${shown}`;
+  }
   if (!Number.isFinite(a)) return "page";
   if (!Number.isFinite(b) || a === b) return `page ${a}`;
   return `pages ${a}–${b}`;
@@ -599,7 +703,12 @@ function Manual() {
   const [results, setResults] = useState<Record<string, unknown>[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
-  const [viewer, setViewer] = useState<{ page: number; heading: string; zoom: number } | null>(null);
+  const [viewer, setViewer] = useState<{
+    page: number;
+    heading: string;
+    zoom: number;
+    printed: number | null;
+  } | null>(null);
   const ready = active?.status === "ready";
   const pageCount = active?.page_count ?? 0;
   useEffect(() => {
@@ -710,11 +819,12 @@ function Manual() {
               page: Number(hit.page_start) || 1,
               heading: String(hit.heading || "Section"),
               zoom: 1,
+              printed: Number(hit.printed_page) || null,
             })
           }
         >
           <strong>{String(hit.heading || "Section")}</strong>
-          <p>{pageLabel(hit.page_start, hit.page_end)}</p>
+          <p>{pageLabel(hit.page_start, hit.page_end, hit.printed_page)}</p>
           <Snippet html={String(hit.snippet_html ?? "")} />
         </button>
       ))}
@@ -740,10 +850,26 @@ function PageDialog({
 }: {
   manualId: number;
   pageCount: number;
-  viewer: { page: number; heading: string; zoom: number };
-  onChange: (next: { page: number; heading: string; zoom: number }) => void;
+  viewer: { page: number; heading: string; zoom: number; printed: number | null };
+  onChange: (next: { page: number; heading: string; zoom: number; printed: number | null }) => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    let stop = false;
+    void api<{ heading?: string; printed_page?: number }>(
+      `/api/manual/${manualId}/locate?page=${viewer.page}`,
+    ).then((body) => {
+      if (stop) return;
+      const heading = body.heading || viewer.heading;
+      const printed = typeof body.printed_page === "number" ? body.printed_page : viewer.printed;
+      if (heading !== viewer.heading || printed !== viewer.printed) {
+        onChange({ ...viewer, heading, printed });
+      }
+    });
+    return () => {
+      stop = true;
+    };
+  }, [manualId, onChange, viewer]);
   useEffect(() => {
     const dialog = document.getElementById("manual-page");
     if (!(dialog instanceof HTMLDialogElement)) return;
@@ -766,7 +892,11 @@ function PageDialog({
   return (
     <dialog id="manual-page" aria-labelledby="page-view-title">
       <h2 id="page-view-title">{viewer.heading}</h2>
-      <p>{pageLabel(viewer.page, viewer.page)}</p>
+      <p>
+        {viewer.printed && viewer.printed !== viewer.page
+          ? `Printed page ${viewer.printed}`
+          : `Page ${viewer.page}`}
+      </p>
       <div className="row">
         <button
           type="button"
@@ -790,6 +920,9 @@ function PageDialog({
         </button>
         <button type="button" onClick={() => onChange({ ...viewer, zoom: Math.max(0.75, viewer.zoom - 0.5) })}>
           Zoom out
+        </button>
+        <button type="button" onClick={() => onChange({ ...viewer, zoom: 1 })}>
+          Fit width
         </button>
         <a href={`/api/manual/${manualId}/file#page=${viewer.page}`} target="_blank" rel="noreferrer">
           Open PDF at this page
@@ -938,10 +1071,7 @@ function Settings() {
     <section>
       <h1>Settings</h1>
       <p className="footer-note">
-        On a Mac, use BLE <strong>IOS-Vlink</strong>. Classic SPP (<code>cu.Android-Vlink</code>) produced
-        no bytes on macOS 26. USB (OBDLink EX) still needs the FTDI driver and a <code>cu.usbserial</code> port.
-        If bleak says the Bluetooth device is turned off, quit and reopen Terminal after granting Bluetooth
-        permission.
+        On a Mac, choose Bluetooth. The adapter shows up as <strong>IOS-Vlink</strong>.
       </p>
       {message && <p role="status">{message}</p>}
       <form className="stack" aria-labelledby="adapter-title" onSubmit={(event) => event.preventDefault()}>
@@ -971,6 +1101,18 @@ function Settings() {
             <label htmlFor="transport-bt">Bluetooth</label>
           </div>
         </fieldset>
+        {transport === "bluetooth" && (
+          <button type="button" onClick={() => void choosePort("ble://IOS-Vlink")}>
+            Connect IOS-Vlink
+          </button>
+        )}
+        <details className="stack">
+          <summary>Advanced</summary>
+          <p className="footer-note">
+            Classic Bluetooth (Android-Vlink, PIN 1234) did not return data on this Mac. USB still needs the
+            FTDI driver. Port names, <code>cu.</code> versus <code>tty.</code>, and the adapter's Bluetooth
+            service numbers live here.
+          </p>
         {transport === "bluetooth" && (
           <fieldset>
             <legend>Bluetooth identity</legend>
@@ -1005,11 +1147,6 @@ function Settings() {
         <button type="button" onClick={() => void scanPorts()}>
           Scan ports
         </button>
-        {transport === "bluetooth" && kind === "ble" && (
-          <button type="button" onClick={() => void choosePort("ble://IOS-Vlink")}>
-            Connect experimental BLE
-          </button>
-        )}
         <ul className="port-list">
           {ports.map((port) => (
             <li key={port.path}>
@@ -1020,6 +1157,7 @@ function Settings() {
             </li>
           ))}
         </ul>
+        </details>
       </form>
       <form className="stack" onSubmit={(event) => void saveUnits(event)}>
         <h2>Units</h2>

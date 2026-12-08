@@ -10,10 +10,13 @@ TORQUE_UNITS = r"N[·.\-*]?m|kgf[·.\-*]?cm|kgf[·.\-*]?m|ft[·.\-*]?lbf|lbf[·.
 TORQUE_RE = re.compile(rf"(\d+(?:\.\d+)?)\s*({TORQUE_UNITS})", re.IGNORECASE)
 DTC_RE = re.compile(r"\b[PCBU][0-3][0-9A-F]{3}\b")
 HEADING_NUM = re.compile(r"^\d+(?:\.\d+)*\s+[A-Z]")
-# Table-of-contents lines: "ABS (EATC)……131" or "ABS (EATC) . . . . . 131".
-_LEADER = re.compile(r"(?:(?:\.\s*){2,}|[…\u2024\u00b7\u22ef]+\s*|\s{4,})\d{1,4}\s*$")
+# Dots, spaced dots, middots, and a wide gap before a page number.
+_DOT = r"[.\u00b7\u2022\u2024\u2026\u22ef\u2219]"
+_LEADER = re.compile(rf"(?:(?:{_DOT}\s*){{2,}}|\s{{4,}})\d{{1,4}}\s*$")
 _FIGURE = re.compile(r"^E\d{5,}$", re.IGNORECASE)
 _CONTINUED = re.compile(r"(?:\b(AND|OR|OF|THE|A|TO|FOR|WITH|IN|ON)|-)$")
+_PAREN_ONLY = re.compile(r"^\([^)]*\)$")
+_FOOTER_PAGE = re.compile(r"^(?:[A-Za-z][A-Za-z .'/]{0,40}?)?\s*(\d{1,4})\s*$")
 
 
 @dataclass(frozen=True)
@@ -29,10 +32,13 @@ class Chunk:
 
 def is_heading(line: str) -> bool:
     text = line.strip()
-    if not text or len(text) > 80:
+    if not text or len(text) > 80 or _PAREN_ONLY.match(text):
         return False
     if HEADING_NUM.match(text):
         return True
+    # A single short token ("WEAR") is a broken line, not a section title.
+    if len(text.split()) == 1 and len(text) < 16:
+        return False
     letters = [ch for ch in text if ch.isalpha()]
     return bool(letters) and len(text) >= 4 and all(ch.isupper() for ch in letters)
 
@@ -44,8 +50,8 @@ def is_index_line(line: str) -> bool:
         return False
     if _LEADER.search(text):
         return True
-    # "ABS (EATC) . . . . 131" is the common PDF extraction when dots are spaced.
-    return bool(re.search(r"\d{1,4}\s*$", text) and text.count(".") >= 3)
+    # "COMPATIBILITY · · · · 546" and "ABS (EATC) . . . . 131".
+    return bool(re.search(r"\d{1,4}\s*$", text) and len(re.findall(_DOT, text)) >= 2)
 
 
 def is_figure_token(text: str) -> bool:
@@ -86,6 +92,43 @@ def repair_heading(heading: str, text: str) -> str:
     return title
 
 
+def fuller_heading(heading: str, text: str) -> str:
+    """Join a title the PDF split across lines, and drop a one-word fragment."""
+    title = repair_heading(heading, text).strip()
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    parts: list[str] = []
+    for line in lines[:5]:
+        if is_index_line(line) or is_figure_token(line):
+            continue
+        if is_heading(line) or _PAREN_ONLY.match(line):
+            parts.append(line)
+            continue
+        break
+    if not parts:
+        return title
+    joined = re.sub(r"\s+", " ", " ".join(parts)).strip()
+    if not title:
+        return joined
+    if title in parts or title in joined:
+        return joined if len(joined) >= len(title) else title
+    return title
+
+
+def printed_page_number(text: str) -> int | None:
+    """The number printed in the page footer, when the PDF page index differs."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for line in reversed(lines[-4:]):
+        if is_index_line(line):
+            continue
+        match = _FOOTER_PAGE.fullmatch(line)
+        if not match:
+            continue
+        number = int(match.group(1))
+        if 1 <= number <= 2000:
+            return number
+    return None
+
+
 def torque_spans(text: str) -> tuple[str, ...]:
     return tuple(match.group(0) for match in TORQUE_RE.finditer(text))
 
@@ -103,12 +146,20 @@ def chunk_pages(
             stripped = line.strip()
             if is_index_line(stripped) or is_figure_token(stripped):
                 continue
-            if is_heading(stripped):
+            if is_heading(stripped) or _PAREN_ONLY.match(stripped):
+                # A title split over lines has no body yet. Join it.
+                # "(IF EQUIPPED)" always belongs to the title above it.
+                if heading and (not buf.strip() or _PAREN_ONLY.match(stripped)):
+                    heading = f"{heading} {stripped}".strip()
+                    page_end = page_no
+                    continue
                 if buf.strip():
                     chunks.extend(_emit(heading, buf, page_start, page_end, size, overlap))
                     buf = ""
                 heading = stripped
                 page_start = page_no
+                page_end = page_no
+                continue
             buf += line + "\n"
             page_end = page_no
             if len(buf) >= size:
@@ -124,7 +175,7 @@ def _emit(
     heading: str, text: str, page_start: int, page_end: int, size: int, overlap: int
 ) -> list[Chunk]:
     body = text.strip()
-    title = repair_heading(heading, body)
+    title = fuller_heading(heading, body)
     if not body or is_index_text(body) or is_index_line(title) or is_figure_token(title):
         return []
     heading = title

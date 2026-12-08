@@ -2,12 +2,14 @@
 
 from obd2app.services.manual.chunk import (
     chunk_pages,
+    fuller_heading,
     is_figure_token,
     is_index_line,
     is_index_text,
+    printed_page_number,
     repair_heading,
 )
-from obd2app.services.manual.rank import rank_hits
+from obd2app.services.manual.rank import focus_snippet, rank_hits
 from obd2app.sources.pyobd_source import _canonicalize
 
 
@@ -101,6 +103,46 @@ def test_split_heading_is_joined() -> None:
     assert (
         repair_heading("ENGINE OIL CAPACITY AND", text) == "ENGINE OIL CAPACITY AND SPECIFICATION"
     )
+
+
+def test_compatibility_index_rows_are_leaders() -> None:
+    assert is_index_line("COMPATIBILITY · · · · · · 546")
+    assert is_index_line("COMPATIBILITY          546")
+    assert is_index_text("COMPATIBILITY · · · 545\nOIL LIFE · · · 313\n")
+
+
+def test_split_section_title_is_one_heading() -> None:
+    pages = [
+        (1, "TIRE PRESSURE\nMONITORING SYSTEM\nWhen the light is on, check the tires.\n"),
+        (2, "BRAKE PADS\nWEAR\nReplace the pads if they are thin.\n"),
+        (3, "REAR VIEW CAMERA\n(IF EQUIPPED)\nThe camera shows the bumper.\n"),
+    ]
+    chunks = chunk_pages(pages)
+    headings = [chunk.heading for chunk in chunks]
+    assert "TIRE PRESSURE MONITORING SYSTEM" in headings
+    assert "WEAR" not in headings
+    assert any("(IF EQUIPPED)" in heading for heading in headings)
+    joined = fuller_heading(
+        "MONITORING SYSTEM",
+        "TIRE PRESSURE\nMONITORING SYSTEM\nWhen the light is on.\n",
+    )
+    assert joined == "TIRE PRESSURE MONITORING SYSTEM"
+
+
+def test_printed_footer_is_not_the_pdf_index() -> None:
+    text = "Tire Pressure Monitoring System\nWhen the light is on.\n355\n"
+    assert printed_page_number(text) == 355
+    assert printed_page_number("No footer on this page.\n") is None
+
+
+def test_wrench_snippet_centers_on_the_powertrain_lamp() -> None:
+    filler = "Malfunction Indicator Lamp is a different warning. " * 6
+    text = (
+        filler + "The powertrain malfunction (wrench) means the gasoline powertrain needs service."
+    )
+    snippet = focus_snippet(text, "wrench light")
+    assert "<b>powertrain malfunction</b>" in snippet
+    assert "<b>Malfunction" not in snippet
 
 
 class _Bit:

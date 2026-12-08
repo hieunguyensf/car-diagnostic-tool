@@ -214,3 +214,64 @@ def test_checklists_and_tires(client: TestClient) -> None:
     )
     assert tire.status_code == 200
     assert client.get("/api/tires/setups").json()["setups"]
+
+
+def test_link_drop_reaches_the_header(client: TestClient) -> None:
+    session = client.app.state.session
+    source = session.source
+    assert source is not None
+    assert client.get("/api/connection").json()["state"] == "CAR_CONNECTED"
+    source.inject("disconnect")
+    try:
+        body = client.get("/api/connection").json()
+        assert body["state"] == "NOT_CONNECTED"
+        assert "IOS-Vlink" in body["hint"]
+        assert "Android-Vlink" not in body["hint"]
+        with client.websocket_connect("/ws/live") as ws:
+            states: list[object] = []
+            for _ in range(12):
+                message = ws.receive_json()
+                if message.get("type") == "connection":
+                    states.append(message.get("state"))
+                    if message.get("state") == "NOT_CONNECTED":
+                        break
+            assert "NOT_CONNECTED" in states
+    finally:
+        source.inject("reconnect")
+
+
+def test_adapter_dropout_window() -> None:
+    from obd2app.sources.sim_source import SimSource
+
+    source = SimSource(scenario="adapter_dropout", sleep_latency=False)
+    source.connect()
+    source.t = 10
+    assert source.status() == "CAR_CONNECTED"
+    source.t = 25
+    assert source.status() == "NOT_CONNECTED"
+    source.t = 55
+    assert source.status() == "CAR_CONNECTED"
+
+
+def test_live_trip_list_hides_simulator_drives(client: TestClient) -> None:
+    session = client.app.state.session
+    now = 1_700_000_000_000
+    session.db.execute(
+        "INSERT INTO trips(vehicle_id, started_at, status, data_source, include_in_lifetime, distance_km) "
+        "VALUES (?, ?, 'ended', 'sim', 0, 1.11)",
+        (session.vehicle_id, now),
+    )
+    session.db.execute(
+        "INSERT INTO trips(vehicle_id, started_at, status, data_source, include_in_lifetime, distance_km) "
+        "VALUES (?, ?, 'ended', 'live', 1, 3.2)",
+        (session.vehicle_id, now + 1),
+    )
+    session.mode = "live"
+    try:
+        hidden = client.get("/api/trips").json()["trips"]
+        assert hidden
+        assert all(row["data_source"] == "live" for row in hidden)
+        shown = client.get("/api/trips", params={"include_practice": True}).json()["trips"]
+        assert any(row["data_source"] == "sim" for row in shown)
+    finally:
+        session.mode = "sim"

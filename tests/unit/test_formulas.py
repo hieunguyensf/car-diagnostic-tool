@@ -12,7 +12,7 @@ from obd2app.services.fuel_math import (
     maf_from_speed_density,
     mpg_from_maf,
 )
-from obd2app.services.maintenance import status_for
+from obd2app.services.maintenance import oil_life_estimate, status_for
 from obd2app.services.readiness import evaluate
 from obd2app.units import mi_to_km, tire_diameter_mm, tire_factor
 
@@ -86,6 +86,30 @@ def test_readiness_1996_gas() -> None:
     assert empty.verdict == "no_data"
     assert "likely OK" not in empty.summary
     assert "No emissions self-check data" in empty.summary
+
+
+def test_oil_life_is_an_estimate_until_a_change_is_logged() -> None:
+    missing, message = oil_life_estimate(
+        interval_km=16093.4,
+        interval_months=12,
+        last_km=None,
+        last_ts_ms=None,
+        est_km=1000.0,
+        now_ms=0,
+    )
+    assert missing is None
+    assert "not read" in message.lower() or "log an oil" in message.lower()
+    half, label = oil_life_estimate(
+        interval_km=1000.0,
+        interval_months=12,
+        last_km=0.0,
+        last_ts_ms=0,
+        est_km=500.0,
+        now_ms=0,
+    )
+    assert half == pytest.approx(50.0)
+    assert "estimate" in label.lower()
+    assert "not the truck" in label.lower()
 
 
 def test_maintenance_thresholds() -> None:

@@ -19,7 +19,7 @@ from obd2app.core.scheduler import Scheduler
 from obd2app.services.anomalies import AnomalyEngine, AnomalyHint
 from obd2app.services.dtc_data import describe
 from obd2app.services.fuel import FuelAccumulator
-from obd2app.services.maintenance import status_for
+from obd2app.services.maintenance import oil_life_estimate, status_for
 from obd2app.services.manual.dtc_links import links_for
 from obd2app.services.manual.dtc_links import pin as pin_link
 from obd2app.services.manual.index import ManualIndex
@@ -38,10 +38,11 @@ from obd2app.units import mi_to_km
 _NOT_A_GAUGE = frozenset({"STATUS", "STATUS_DRIVE_CYCLE"})
 
 HINTS = {
-    "NOT_CONNECTED": "No adapter yet. USB: FTDI driver, then /dev/cu.usbserial. Bluetooth: pair Android-Vlink (PIN 1234) and choose the cu. port, not tty.",
-    "ELM_CONNECTED": "Adapter OK but not seeing the car: is it fully seated in the OBD port?",
-    "OBD_CONNECTED": "Ignition off / ECU asleep. Turn the ignition ON (engine off is fine for codes and readiness).",
-    "CAR_CONNECTED": "Talking to the vehicle.",
+    "NOT_CONNECTED": "Not connected. On a Mac, use Bluetooth BLE. The adapter name is IOS-Vlink (Vgate iCar Pro 2S). There is no pairing PIN.",
+    "RECONNECTING": "Reconnecting. A new connection wakes an adapter that slept. Leave the ignition on.",
+    "ELM_CONNECTED": "The adapter is on, but the truck is not answering. Push the plug in firmly.",
+    "OBD_CONNECTED": "The truck's computers are asleep. Turn the ignition on. The engine can stay off.",
+    "CAR_CONNECTED": "Talking to the truck.",
 }
 
 
@@ -97,6 +98,8 @@ class Session:
         self._trip_id: int | None = None
         self._rpm_zero_since: float | None = None
         self._disconnect_since: float | None = None
+        self._announced_link: str | None = None
+        self._link_override: str | None = None
         self._last_dtc_read: float | None = None
         self._last_speed = 0.0
         self._last_speed_mono = 0.0
@@ -311,6 +314,8 @@ class Session:
             retry.multiplier,
         )
         self._reconnect_attempt += 1
+        self._link_override = "RECONNECTING"
+        self._announce_link()
         self._publish(
             {"type": "error", "code": "adapter_lost", "message": message, "retry_s": delay}
         )
@@ -322,8 +327,10 @@ class Session:
         except Exception as exc:
             self._publish({"type": "error", "code": "adapter_lost", "message": str(exc)})
             return
+        self._link_override = None
         if self.source is not None and self.source.status() != "NOT_CONNECTED":
             self._reconnect_attempt = 0
+        self._announce_link()
 
     def _retarget_polls(self) -> None:
         if self.scheduler is None or self.source is None:
@@ -404,6 +411,7 @@ class Session:
                 self._flush_trip()
                 self._last_flush = now
             self._watch_trip_end()
+            self._announce_link()
 
     def _on_sample(self, sample: Sample) -> None:
         publish = remember_sample(self.latest, sample)
@@ -640,7 +648,7 @@ class Session:
         info = (
             self.source.info() if self.source is not None and hasattr(self.source, "info") else None
         )
-        state = info.state if info else "NOT_CONNECTED"
+        state = self._link_override or (info.state if info else "NOT_CONNECTED")
         return {
             "state": state,
             "port": info.port if info else None,
@@ -656,6 +664,15 @@ class Session:
             "hint": HINTS.get(state, ""),
             "ladder": ["NOT_CONNECTED", "ELM_CONNECTED", "OBD_CONNECTED", "CAR_CONNECTED"],
         }
+
+    def _announce_link(self) -> None:
+        """Push connection changes. The header must not stay green after a dropout."""
+        view = self.connection_view()
+        state = str(view.get("state") or "NOT_CONNECTED")
+        if state == self._announced_link:
+            return
+        self._announced_link = state
+        self._publish({"type": "connection", **view})
 
     def pids_view(self) -> list[dict[str, object]]:
         if self.source is None:
@@ -1011,13 +1028,34 @@ class Session:
                         "status": stat.status,
                     }
                 )
+            name = str(row["name"] or "")
+            oil_pct: float | None = None
+            oil_label: str | None = None
+            if "oil" in name.lower():
+                last_km = None
+                last_ts = None
+                if last is not None and last["odometer_km"] is not None:
+                    last_km = float(last["odometer_km"])
+                if last is not None and last["performed_at"] is not None:
+                    last_ts = int(last["performed_at"])
+                oil_pct, oil_label = oil_life_estimate(
+                    interval_km=None if row["interval_km"] is None else float(row["interval_km"]),
+                    interval_months=None
+                    if row["interval_months"] is None
+                    else int(row["interval_months"]),
+                    last_km=last_km,
+                    last_ts_ms=last_ts,
+                    est_km=est,
+                    now_ms=epoch_ms(self.clock),
+                )
             out.append(
                 {
                     "id": int(row["id"]),
-                    "name": row["name"],
+                    "name": name,
                     "category": row["category"],
                     "interval_km": row["interval_km"],
                     "interval_months": row["interval_months"],
+                    "notes": row["notes"],
                     "status": stat.status,
                     "remaining_km": stat.remaining_km,
                     "remaining_days": stat.remaining_days,
@@ -1026,6 +1064,8 @@ class Session:
                     "manual_query": row["manual_query"],
                     "last_odometer_km": None if last is None else last["odometer_km"],
                     "last_performed_at": None if last is None else last["performed_at"],
+                    "oil_life_pct": oil_pct,
+                    "oil_life_label": oil_label,
                 }
             )
         return out

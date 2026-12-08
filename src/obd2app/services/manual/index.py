@@ -11,7 +11,7 @@ from pathlib import Path
 
 from obd2app.core.clock import Clock, epoch_ms
 from obd2app.core.db import Database
-from obd2app.services.manual.chunk import chunk_pages
+from obd2app.services.manual.chunk import chunk_pages, fuller_heading, printed_page_number
 from obd2app.services.manual.extract import (
     OCR_INSTRUCTION,
     extract_pages,
@@ -168,9 +168,41 @@ class ManualIndex:
         if synonym:
             rows.extend(self._run_search(manual_id, synonym, limit * 8, torque_only))
         ranked = rank_hits(rows, query, limit)
-        if ranked:
-            return ranked
-        return rank_hits(self._run_search(manual_id, or_q, limit * 8, torque_only), query, limit)
+        if not ranked:
+            ranked = rank_hits(
+                self._run_search(manual_id, or_q, limit * 8, torque_only), query, limit
+            )
+        return [self._with_printed_page(manual_id, row) for row in ranked]
+
+    def locate_page(self, manual_id: int, page: int) -> dict[str, object]:
+        """Heading and printed page number for the PDF page currently on screen."""
+        text_row = self.db.query_one(
+            "SELECT text FROM manual_pages WHERE manual_id=? AND page_no=?",
+            (manual_id, page),
+        )
+        text = str(text_row["text"]) if text_row and text_row["text"] else ""
+        chunk = self.db.query_one(
+            "SELECT heading, text FROM manual_chunks WHERE manual_id=? AND page_start<=? "
+            "AND page_end>=? ORDER BY page_start DESC LIMIT 1",
+            (manual_id, page, page),
+        )
+        heading = ""
+        if chunk is not None:
+            heading = fuller_heading(str(chunk["heading"] or ""), str(chunk["text"] or ""))
+        printed = printed_page_number(text)
+        return {
+            "pdf_page": page,
+            "printed_page": printed if printed is not None else page,
+            "heading": heading,
+        }
+
+    def _with_printed_page(self, manual_id: int, row: dict[str, object]) -> dict[str, object]:
+        raw = row.get("page_start")
+        page = raw if isinstance(raw, int) else 0
+        located = self.locate_page(manual_id, page) if page else {}
+        printed = located.get("printed_page")
+        row["printed_page"] = printed if isinstance(printed, int) else page
+        return row
 
     def _run_search(
         self, manual_id: int, match: str, limit: int, torque_only: bool

@@ -1,4 +1,4 @@
-import { formatValue, gaugeStatus, isStale, type UnitPrefs } from "./units";
+import { formatValue, gaugeIsStale, gaugeStatus, type UnitPrefs } from "./units";
 
 type Props = {
   pid: string;
@@ -10,12 +10,13 @@ type Props = {
   history: number[];
   units: UnitPrefs;
   big?: boolean;
+  offline?: boolean;
 };
 
-export function Gauge({ pid, label, value, updatedAt, now, periodS, history, units, big }: Props) {
+export function Gauge({ pid, label, value, updatedAt, now, periodS, history, units, big, offline }: Props) {
   const ageS = updatedAt == null ? 99 : (now - updatedAt) / 1000;
   const missing = value == null;
-  const stale = !missing && updatedAt != null && isStale(ageS, periodS);
+  const stale = !missing && updatedAt != null && gaugeIsStale(ageS, periodS, Boolean(offline));
   const prose = typeof value === "string";
   const text = typeof value === "number" ? formatValue(pid, value, units) : value == null ? "no data" : String(value);
   const status = gaugeStatus(!missing, stale, ageS);

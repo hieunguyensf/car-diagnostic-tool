@@ -278,13 +278,16 @@ def anchor(request: Request, body: AnchorBody) -> dict[str, object]:
 
 
 @router.get("/trips")
-def trips(request: Request, limit: int = 50) -> dict[str, object]:
+def trips(request: Request, limit: int = 50, include_practice: bool = False) -> dict[str, object]:
     session = _session(request)
+    practice = ""
+    if session.mode == "live" and not include_practice:
+        practice = " AND data_source='live'"
     rows = session.db.query(
-        "SELECT * FROM trips WHERE vehicle_id=? ORDER BY started_at DESC LIMIT ?",
+        f"SELECT * FROM trips WHERE vehicle_id=?{practice} ORDER BY started_at DESC LIMIT ?",
         (session.vehicle_id, limit),
     )
-    return {"trips": [_public_row(row) for row in rows]}
+    return {"trips": [_public_row(row) for row in rows], "mode": session.mode}
 
 
 @router.get("/trips/{trip_id}")
@@ -580,6 +583,15 @@ def manual_status(request: Request, manual_id: int) -> dict[str, object]:
     if found is None:
         raise AppError(404, "not_found", "manual not found")
     return found
+
+
+@router.get("/manual/{manual_id}/locate")
+def manual_locate(request: Request, manual_id: int, page: int) -> dict[str, object]:
+    session = _session(request)
+    row = session.db.query_one("SELECT id FROM manuals WHERE id=?", (manual_id,))
+    if row is None:
+        raise AppError(404, "not_found", "manual not found")
+    return session.manuals.locate_page(manual_id, page)
 
 
 @router.get("/manual/{manual_id}/search")

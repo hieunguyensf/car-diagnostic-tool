@@ -77,3 +77,39 @@ def status_for(
     if mile_state is None and date_state is None:
         chosen = "unknown_last_service"
     return MaintStatus(chosen, remaining_km, remaining_days, next_due_km, next_due_date)
+
+
+def oil_life_estimate(
+    *,
+    interval_km: float | None,
+    interval_months: int | None,
+    last_km: float | None,
+    last_ts_ms: int | None,
+    est_km: float | None,
+    now_ms: int,
+) -> tuple[float | None, str]:
+    """Percent of oil life left from the last logged change.
+
+    This is not the truck's Intelligent Oil-Life Monitor. A verified read-only
+    Mode 22 PID for the 2024 Maverick hybrid is not in the catalog, so nothing
+    is sent to the vehicle.
+    """
+    miles_pct: float | None = None
+    if interval_km is not None and interval_km > 0 and last_km is not None and est_km is not None:
+        used = max(0.0, est_km - last_km)
+        miles_pct = max(0.0, min(100.0, 100.0 * (1.0 - used / interval_km)))
+    time_pct: float | None = None
+    if interval_months is not None and interval_months > 0 and last_ts_ms is not None:
+        elapsed_days = max(0.0, (now_ms - last_ts_ms) / 86_400_000.0)
+        span_days = interval_months * 30.44
+        time_pct = max(0.0, min(100.0, 100.0 * (1.0 - elapsed_days / span_days)))
+    values = [value for value in (miles_pct, time_pct) if value is not None]
+    if not values:
+        return (
+            None,
+            "Log an oil change to estimate oil life. The truck's own monitor is not read by this app.",
+        )
+    return (
+        min(values),
+        "Estimate from your last oil change and the miles and time since. Not the truck's oil-life monitor.",
+    )

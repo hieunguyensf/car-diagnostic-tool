@@ -98,3 +98,38 @@ export function isStale(ageS: number, periodS: number | null): boolean {
   if (!periodS || periodS <= 0) return ageS > 5;
   return ageS > periodS * 3;
 }
+
+/** When the link is down, every gauge that has a value is stale at the same moment. */
+export function gaugeIsStale(ageS: number, periodS: number | null, linkDown: boolean): boolean {
+  if (linkDown) return true;
+  return isStale(ageS, periodS);
+}
+
+export function connectionLabel(state: string): string {
+  switch (state) {
+    case "CAR_CONNECTED":
+      return "Connected";
+    case "RECONNECTING":
+      return "Reconnecting";
+    case "OBD_CONNECTED":
+      return "Ignition off";
+    case "ELM_CONNECTED":
+      return "Adapter only";
+    case "NOT_CONNECTED":
+      return "Not connected";
+    default:
+      return state.replaceAll("_", " ").toLowerCase();
+  }
+}
+
+export function modeLabel(mode: string): string {
+  if (mode === "live") return "Live";
+  if (mode === "replay") return "Replay";
+  return "Simulator";
+}
+
+export function confidenceLabel(confidence: string | null): string {
+  if (confidence === "high") return "solid reading";
+  if (confidence === "medium") return "fair reading";
+  return "rough estimate";
+}

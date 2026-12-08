@@ -1,4 +1,5 @@
 import { Maverick } from "./Maverick";
+import { connectionLabel } from "./units";
 
 export type VehicleImage = {
   alt: string;
@@ -70,9 +71,9 @@ export function VehicleCard({ title, subtitle, connection, connected, color, ima
       <div className="vehicle-meta">
         <h2>{title}</h2>
         <p>{subtitle}</p>
-        <p className={connected ? "pill ok" : "pill warn"}>
+        <p className={connected ? "pill ok" : connection === "RECONNECTING" ? "pill live" : "pill warn"}>
           <span className="dot" aria-hidden="true" />
-          {connection.replaceAll("_", " ")}
+          {connectionLabel(connection)}
         </p>
       </div>
     </article>
