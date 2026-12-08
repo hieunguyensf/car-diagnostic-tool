@@ -38,7 +38,7 @@ from obd2app.units import mi_to_km
 _NOT_A_GAUGE = frozenset({"STATUS", "STATUS_DRIVE_CYCLE"})
 
 HINTS = {
-    "NOT_CONNECTED": "Not connected. On a Mac, use Bluetooth BLE. The adapter name is IOS-Vlink (Vgate iCar Pro 2S). There is no pairing PIN.",
+    "NOT_CONNECTED": "Not connected. Plug the adapter into the truck and turn the ignition on. The app keeps trying and will connect when the adapter wakes up.",
     "RECONNECTING": "Reconnecting. A new connection wakes an adapter that slept. Leave the ignition on.",
     "ELM_CONNECTED": "The adapter is on, but the truck is not answering. Push the plug in firmly.",
     "OBD_CONNECTED": "The truck's computers are asleep. Turn the ignition on. The engine can stay off.",
@@ -100,6 +100,8 @@ class Session:
         self._disconnect_since: float | None = None
         self._announced_link: str | None = None
         self._link_override: str | None = None
+        self._last_open_error: str | None = None
+        self._retry_event = threading.Event()
         self._last_dtc_read: float | None = None
         self._last_speed = 0.0
         self._last_speed_mono = 0.0
@@ -213,9 +215,13 @@ class Session:
         )
 
     def start(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Start the session thread. A missing adapter must not stop the server."""
         self.loop = loop
-        self._open_source()
         self._stop.clear()
+        try:
+            self._open_source()
+        except Exception as exc:
+            self._note_unavailable(exc)
         self._thread = threading.Thread(target=self._run, name="obd-session", daemon=True)
         self._thread.start()
 
@@ -239,6 +245,13 @@ class Session:
 
     def _open_source(self) -> None:
         self._close_source()
+        try:
+            self._open_source_inner()
+        except Exception:
+            self._close_source()
+            raise
+
+    def _open_source_inner(self) -> None:
         mode = self.mode
         source: SimSource | ReplaySource | PyObdSource
         if mode == "replay":
@@ -314,18 +327,23 @@ class Session:
             retry.multiplier,
         )
         self._reconnect_attempt += 1
-        self._link_override = "RECONNECTING"
+        # Stay on "Not connected" during the wait so the hint stays plain.
+        # "Reconnecting" is only for the attempt itself.
+        self._link_override = "NOT_CONNECTED"
         self._announce_link()
         self._publish(
             {"type": "error", "code": "adapter_lost", "message": message, "retry_s": delay}
         )
-        self.clock.sleep(delay)
+        self._wait_retry(delay)
         if self._stop.is_set() or self.mode != "live":
+            self._announce_link()
             return
+        self._link_override = "RECONNECTING"
+        self._announce_link()
         try:
             self._open_source()
         except Exception as exc:
-            self._publish({"type": "error", "code": "adapter_lost", "message": str(exc)})
+            self._note_unavailable(exc)
             return
         self._link_override = None
         if self.source is not None and self.source.status() != "NOT_CONNECTED":
@@ -377,7 +395,10 @@ class Session:
         while not self._stop.is_set():
             scheduler = self.scheduler
             if scheduler is None:
-                self.clock.sleep(0.05)
+                if self.mode == "live" and not self._stop.is_set():
+                    self._reconnect_live(self._last_open_error or "Adapter is not available yet.")
+                else:
+                    self.clock.sleep(0.05)
                 continue
             try:
                 sample = scheduler.step()
@@ -745,8 +766,41 @@ class Session:
         try:
             self._open_source()
         except Exception as exc:
-            raise AppError(502, "adapter", str(exc)) from exc
+            # Live mode stays up while the adapter is asleep, unplugged, or out of range.
+            if self.mode != "live":
+                raise AppError(502, "adapter", str(exc)) from exc
+            self._note_unavailable(exc)
         return self.connection_view()
+
+    def request_retry(self) -> dict[str, object]:
+        """Skip the backoff and look for the adapter again. Safe while it is still absent."""
+        self._reconnect_attempt = 0
+        self._retry_event.set()
+        if self.mode == "live" and (self.source is None or self.source.status() == "NOT_CONNECTED"):
+            self._link_override = "RECONNECTING"
+            self._announced_link = None
+            self._announce_link()
+        return self.connection_view()
+
+    def _note_unavailable(self, exc: Exception) -> None:
+        self._last_open_error = str(exc)
+        self._link_override = "NOT_CONNECTED"
+        self._announced_link = None
+        self._announce_link()
+
+    def _wait_retry(self, delay: float) -> None:
+        """Sleep, but wake early when the owner presses Try again or the process stops."""
+        if delay <= 0 or self._retry_event.is_set():
+            self._retry_event.clear()
+            return
+        waited = 0.0
+        while waited < delay and not self._stop.is_set():
+            if self._retry_event.is_set():
+                self._retry_event.clear()
+                return
+            step = min(0.25, delay - waited)
+            self.clock.sleep(step)
+            waited += step
 
     def read_codes(self) -> dict[str, object]:
         if self.scheduler is None:

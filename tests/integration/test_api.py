@@ -225,7 +225,7 @@ def test_link_drop_reaches_the_header(client: TestClient) -> None:
     try:
         body = client.get("/api/connection").json()
         assert body["state"] == "NOT_CONNECTED"
-        assert "IOS-Vlink" in body["hint"]
+        assert "plug the adapter" in body["hint"].lower()
         assert "Android-Vlink" not in body["hint"]
         with client.websocket_connect("/ws/live") as ws:
             states: list[object] = []

@@ -166,6 +166,11 @@ function Topbar() {
           <span className="dot" aria-hidden="true" />
           {connectionLabel(connection)}
         </span>
+        {mode === "live" && !ok && (
+          <button type="button" onClick={() => void api("/api/connection/retry", { method: "POST" })}>
+            Try again
+          </button>
+        )}
         <span className="pill live">{modeLabel(mode)}</span>
         <span className="pill odo">
           {derived.learning

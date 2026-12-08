@@ -146,6 +146,12 @@ def connect(request: Request, body: ConnectBody | None = None) -> dict[str, obje
     return session.set_mode(session.mode)
 
 
+@router.post("/connection/retry")
+def connection_retry(request: Request) -> dict[str, object]:
+    """Look for the adapter again. Does not fail the request when it is still absent."""
+    return _session(request).request_retry()
+
+
 @router.post("/connection/disconnect")
 def disconnect(request: Request) -> dict[str, object]:
     session = _session(request)
