@@ -1,0 +1,10 @@
+---
+description: Testing without a car
+globs: ["tests/**", "src/obd2app/sources/**"]
+alwaysApply: false
+---
+- Every feature has tests that run against SimSource / ReplaySource / fake_elm327. CI has no car.
+- Assert estimators against `sim.truth()` using tolerances stated in SPEC.md section 12; if you change a tolerance, justify it in the PR.
+- Use the worked-example test vectors in SPEC.md section 17.3 verbatim.
+- `fake_elm327` logs every received line; `test_wire_only_reads` must stay green.
+- Never commit real service manuals, real VINs or personal data; fixtures are synthetic or scrubbed.

@@ -1,0 +1,35 @@
+# Standard Mode 01 set for the 2024 Maverick hybrid simulator.
+# ISO 15765-4 CAN 11-bit 500 kbit/s (python-OBD id 6). No Ford Mode 22 PIDs.
+# RPM and MAF/fuel-rate go to a real zero when the gasoline engine is stopped.
+name: ford_maverick_2024_hybrid
+protocol_name: ISO 15765-4 (CAN 11/500)
+protocol_id: "6"
+hybrid: true
+displacement_l: 2.49
+latency_ms: [15, 40]
+pids:
+  - STATUS
+  - FUEL_STATUS
+  - ENGINE_LOAD
+  - COOLANT_TEMP
+  - SHORT_FUEL_TRIM_1
+  - LONG_FUEL_TRIM_1
+  - INTAKE_PRESSURE
+  - RPM
+  - SPEED
+  - TIMING_ADVANCE
+  - INTAKE_TEMP
+  - MAF
+  - THROTTLE_POS
+  - O2_B1S1
+  - OBD_COMPLIANCE
+  - RUN_TIME
+  - FUEL_LEVEL
+  - WARMUPS_SINCE_DTC_CLEAR
+  - DISTANCE_SINCE_DTC_CLEAR
+  - BAROMETRIC_PRESSURE
+  - CONTROL_MODULE_VOLTAGE
+  - AMBIANT_AIR_TEMP
+  - OIL_TEMP
+  - FUEL_RATE
+  - ELM_VOLTAGE

@@ -1,0 +1,50 @@
+# Placeholder profile. Unknown values stay null; the UI asks. Do not invent intervals.
+vehicle:
+  name: "My truck"
+  year: 1996
+  make: "EXAMPLE"
+  model: "EXAMPLE"
+  trim: null
+  vin: null
+  engine:
+    description: "4.0L I6 example"
+    displacement_l: 4.0
+    cylinders: 6
+    cycle: four_stroke
+    aspiration: naturally_aspirated
+  fuel:
+    type: gasoline
+    afr_stoich: 14.7
+    density_lb_per_gal: 6.17
+    tank_gal: 23.0
+  tires:
+    stock: {size: "265/70R16"}
+    current: {size: "265/70R16"}
+    pressure_unit: psi
+  speed_correction:
+    manual_factor: 1.0
+  odometer:
+    anchor_miles: null
+    anchor_date: null
+  thermal:
+    coolant_warn_c: null
+    coolant_crit_c: null
+  emissions:
+    rule_set: ca_bar_2015
+  service_manual:
+    path: null
+    title: null
+  maintenance:
+    - {name: "Engine oil & filter", interval_miles: null, interval_months: null, category: engine}
+    - {name: "Front differential oil", interval_miles: null, interval_months: null, category: driveline}
+    - {name: "Rear differential oil", interval_miles: null, interval_months: null, category: driveline}
+    - {name: "Transfer case oil", interval_miles: null, interval_months: null, category: driveline}
+    - {name: "Transmission fluid", interval_miles: null, interval_months: null, category: driveline}
+    - {name: "Coolant", interval_miles: null, interval_months: null, category: cooling}
+    - {name: "Brake fluid", interval_miles: null, interval_months: null, category: brakes}
+    - {name: "Air filter", interval_miles: null, interval_months: null, category: engine}
+    - {name: "Fuel filter", interval_miles: null, interval_months: null, category: fuel}
+    - {name: "Spark plugs / ignition", interval_miles: null, interval_months: null, category: engine}
+    - {name: "Drive belt(s) & hoses", interval_miles: null, interval_months: null, category: engine}
+    - {name: "Tire rotation", interval_miles: null, interval_months: null, category: tires}
+    - {name: "Chassis / driveline grease", interval_miles: null, interval_months: null, category: driveline}

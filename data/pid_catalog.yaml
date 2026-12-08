@@ -1,0 +1,235 @@
+# Gauge metadata. Zones are not hard-coded "overheat" lines; coolant uses the vehicle profile when set.
+RPM:
+  name: Engine RPM
+  unit: rpm
+  mode: 1
+  pid: 12
+  min: 0
+  max: 8000
+  tier: A
+  needed_by: [trips]
+SPEED:
+  name: Vehicle speed
+  unit: kph
+  mode: 1
+  pid: 13
+  min: 0
+  max: 200
+  tier: A
+  needed_by: [odometer, trips]
+COOLANT_TEMP:
+  name: Engine coolant temperature
+  unit: degC
+  mode: 1
+  pid: 5
+  min: -40
+  max: 215
+  tier: B
+  needed_by: [anomalies]
+ENGINE_LOAD:
+  name: Calculated engine load
+  unit: percent
+  mode: 1
+  pid: 4
+  min: 0
+  max: 100
+  tier: B
+  needed_by: []
+THROTTLE_POS:
+  name: Throttle position
+  unit: percent
+  mode: 1
+  pid: 17
+  min: 0
+  max: 100
+  tier: B
+  needed_by: []
+INTAKE_PRESSURE:
+  name: Intake manifold pressure
+  unit: kPa
+  mode: 1
+  pid: 11
+  min: 0
+  max: 255
+  tier: B
+  needed_by: [fuel]
+INTAKE_TEMP:
+  name: Intake air temperature
+  unit: degC
+  mode: 1
+  pid: 15
+  min: -40
+  max: 215
+  tier: B
+  needed_by: [fuel]
+MAF:
+  name: Mass air flow
+  unit: g/s
+  mode: 1
+  pid: 16
+  min: 0
+  max: 300
+  tier: B
+  needed_by: [fuel]
+FUEL_RATE:
+  name: Engine fuel rate
+  unit: L/h
+  mode: 1
+  pid: 94
+  min: 0
+  max: 100
+  tier: B
+  needed_by: [fuel]
+SHORT_FUEL_TRIM_1:
+  name: Short term fuel trim bank 1
+  unit: percent
+  mode: 1
+  pid: 6
+  min: -100
+  max: 100
+  tier: B
+  needed_by: [anomalies]
+LONG_FUEL_TRIM_1:
+  name: Long term fuel trim bank 1
+  unit: percent
+  mode: 1
+  pid: 7
+  min: -100
+  max: 100
+  tier: B
+  needed_by: [anomalies]
+O2_B1S1:
+  name: O2 sensor bank 1 sensor 1
+  unit: V
+  mode: 1
+  pid: 20
+  min: 0
+  max: 1.3
+  tier: B
+  needed_by: []
+FUEL_LEVEL:
+  name: Fuel level
+  unit: percent
+  mode: 1
+  pid: 47
+  min: 0
+  max: 100
+  tier: C
+  needed_by: [fuel]
+CONTROL_MODULE_VOLTAGE:
+  name: Control module voltage
+  unit: V
+  mode: 1
+  pid: 66
+  min: 0
+  max: 20
+  tier: C
+  needed_by: [anomalies]
+ELM_VOLTAGE:
+  name: Adapter voltage
+  unit: V
+  mode: 0
+  pid: null
+  min: 0
+  max: 20
+  tier: C
+  needed_by: [anomalies]
+OIL_TEMP:
+  name: Engine oil temperature
+  unit: degC
+  mode: 1
+  pid: 92
+  min: -40
+  max: 215
+  tier: B
+  needed_by: []
+BAROMETRIC_PRESSURE:
+  name: Barometric pressure
+  unit: kPa
+  mode: 1
+  pid: 51
+  min: 0
+  max: 255
+  tier: C
+  needed_by: []
+AMBIANT_AIR_TEMP:
+  name: Ambient air temperature
+  unit: degC
+  mode: 1
+  pid: 70
+  min: -40
+  max: 215
+  tier: C
+  needed_by: []
+TIMING_ADVANCE:
+  name: Timing advance
+  unit: degree
+  mode: 1
+  pid: 14
+  min: -64
+  max: 64
+  tier: C
+  needed_by: []
+RUN_TIME:
+  name: Run time since start
+  unit: s
+  mode: 1
+  pid: 31
+  min: 0
+  max: 65535
+  tier: C
+  needed_by: []
+FUEL_STATUS:
+  name: Fuel system status
+  unit: null
+  mode: 1
+  pid: 3
+  min: null
+  max: null
+  tier: C
+  needed_by: [anomalies]
+WARMUPS_SINCE_DTC_CLEAR:
+  name: Warm-ups since codes cleared
+  unit: count
+  mode: 1
+  pid: 48
+  min: 0
+  max: 255
+  tier: D
+  needed_by: [readiness]
+DISTANCE_SINCE_DTC_CLEAR:
+  name: Distance since codes cleared
+  unit: km
+  mode: 1
+  pid: 49
+  min: 0
+  max: 65535
+  tier: D
+  needed_by: [readiness]
+STATUS:
+  name: Monitor status
+  unit: null
+  mode: 1
+  pid: 1
+  min: null
+  max: null
+  tier: D
+  needed_by: [readiness]
+STATUS_DRIVE_CYCLE:
+  name: Monitor status this drive cycle
+  unit: null
+  mode: 1
+  pid: 65
+  min: null
+  max: null
+  tier: D
+  needed_by: [readiness]
+OBD_COMPLIANCE:
+  name: OBD compliance
+  unit: null
+  mode: 1
+  pid: 28
+  min: null
+  max: null
+  tier: D
+  needed_by: []

@@ -1,0 +1,13 @@
+---
+description: Python backend conventions
+globs: ["src/**/*.py", "tests/**/*.py", "scripts/**/*.py"]
+alwaysApply: false
+---
+- Python 3.11+, full type hints, `mypy --strict` clean, `ruff` format + lint clean.
+- Internal units are SI/metric (km, km/h, L, g/s, degC, kPa); convert only in `units.py` and at the UI edge.
+- Use `time.monotonic()` for all dt math; wall clock only for stored timestamps.
+- Services are pure and clock-injected (pass a `Clock` object) so tests use a virtual clock - no `time.sleep` in tests.
+- One thread owns the adapter. API handlers enqueue commands; they never touch the serial port.
+- Null OBD responses are `ok=False` samples, never 0.
+- SQLite: parameterized queries only; schema changes via numbered migrations in `src/obd2app/migrations/`.
+- Do not add PyMuPDF/fitz (AGPL) or make ELM327-emulator (CC-BY-NC-SA) a dependency.

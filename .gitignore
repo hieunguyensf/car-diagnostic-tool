@@ -1,0 +1,43 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# --- Node / web ---
+web/node_modules/
+web/dist/
+web/.vite/
+web/test-results/
+web/playwright-report/
+# built SPA copied into the backend package
+src/obd2app/web/
+
+# --- App data & secrets (never commit) ---
+var/
+.env
+.env.*
+!.env.example
+config/config.yaml
+config/vehicle.yaml
+
+# --- Copyrighted / personal material ---
+*.pdf
+!fixtures/manuals/fake_manual.pdf
+*.obdcap
+*.obdcap.gz
+!fixtures/captures/*.obdcap
+!fixtures/captures/*.obdcap.gz
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

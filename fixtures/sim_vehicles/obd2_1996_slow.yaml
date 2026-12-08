@@ -1,0 +1,24 @@
+name: obd2_1996_slow
+protocol_name: ISO 9141-2
+protocol_id: "3"
+latency_ms: [120, 300]
+pids:
+  - STATUS
+  - FUEL_STATUS
+  - ENGINE_LOAD
+  - COOLANT_TEMP
+  - SHORT_FUEL_TRIM_1
+  - LONG_FUEL_TRIM_1
+  - INTAKE_PRESSURE
+  - RPM
+  - SPEED
+  - TIMING_ADVANCE
+  - INTAKE_TEMP
+  - THROTTLE_POS
+  - OBD_COMPLIANCE
+  - RUN_TIME
+  - FUEL_LEVEL
+  - ELM_VOLTAGE
+  - WARMUPS_SINCE_DTC_CLEAR
+  - DISTANCE_SINCE_DTC_CLEAR
+# No MAF (PID 0x10) and no fuel-rate PID, so fuel falls through to speed-density.

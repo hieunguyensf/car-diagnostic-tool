@@ -1,0 +1,20 @@
+# Secondary simulator. Same standard PIDs, gasoline engine stays running.
+name: ford_maverick_2024_ecoboost
+protocol_name: ISO 15765-4 (CAN 11/500)
+protocol_id: "6"
+hybrid: false
+displacement_l: 1.999
+latency_ms: [15, 40]
+pids:
+  - RPM
+  - SPEED
+  - COOLANT_TEMP
+  - ENGINE_LOAD
+  - MAF
+  - FUEL_RATE
+  - INTAKE_PRESSURE
+  - INTAKE_TEMP
+  - THROTTLE_POS
+  - CONTROL_MODULE_VOLTAGE
+  - FUEL_LEVEL
+  - OIL_TEMP

@@ -1,0 +1,11 @@
+---
+description: React/TypeScript frontend conventions
+globs: ["web/**/*.ts", "web/**/*.tsx"]
+alwaysApply: false
+---
+- React + Vite + TypeScript strict; types for the API are generated from `/api/openapi.json` - do not hand-write them.
+- Backend sends canonical SI units; convert for display in one place (`web/src/units.ts`).
+- A null/stale value renders as "no data"/"stale", never 0.
+- Phone-first layout, >=48px touch targets, no hover-only actions, dark theme default, numeric text on every gauge.
+- No CDN or remote assets (must work offline on a Pi). No analytics.
+- UI copy for diagnostics must say "hint"/"worth checking" and point to the manual; never claim a part has failed.

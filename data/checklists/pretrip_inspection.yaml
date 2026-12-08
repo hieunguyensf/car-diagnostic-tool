@@ -1,0 +1,11 @@
+name: Pre-trip inspection
+kind: inspection
+items:
+  - {label: Fluids}
+  - {label: Tire condition and pressures}
+  - {label: Belts}
+  - {label: Leaks under the vehicle}
+  - {label: Lights}
+  - {label: Brakes}
+  - {label: Recovery points}
+  - {label: Straps and cargo secure}

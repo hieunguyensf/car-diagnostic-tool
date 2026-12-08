@@ -1,0 +1,76 @@
+# Copy to config/config.yaml. That file is gitignored.
+adapter:
+  mode: sim
+  transport: bluetooth    # usb | bluetooth. On a Mac, BLE. USB still works for an OBDLink EX.
+  port: auto              # serial only. BLE does not use /dev/cu.*
+  baudrate: null
+  protocol: null
+  fast: true              # bluetooth forces this off
+  timeout_s: 0.1          # bluetooth raises the live-query wait to at least 2s
+  connect_timeout_s: null # bluetooth uses at least 8s for the first ATZ / protocol search
+  check_voltage: true
+  wake_on_connect: false  # bluetooth turns this on; a space wakes a sleeping Vgate
+  bluetooth:
+    kind: ble             # ble (IOS-Vlink, use this on macOS) | spp (Android-Vlink)
+    device_name: IOS-Vlink
+    pin: "1234"           # SPP pairing PIN only. The app does not send it.
+    # Leave null to discover. A Vgate 2S advertises 18F0 / notify 2AF0 / write 2AF1,
+    # and that pair is preferred when it is present.
+    service_uuid: null
+    write_uuid: null
+    notify_uuid: null
+  reconnect:
+    initial_delay_s: 1
+    max_delay_s: 30
+    multiplier: 2
+sim:
+  scenario: city_loop
+  vehicle_class: ford_maverick_2024_hybrid
+  speed_factor: 1.0
+replay:
+  file: fixtures/captures/sim_city_loop.obdcap
+  speed_factor: 1.0
+  loop: true
+server:
+  host: 127.0.0.1
+  port: 8000
+  auth_token_env: OBD2APP_TOKEN
+  cors_origins: ["http://localhost:5173"]
+storage:
+  data_dir: ./var
+  keep_raw_samples_days: 30
+polling:
+  max_utilization: 0.85
+  rtt_ewma_alpha: 0.2
+  tiers:
+    A: 0.5
+    B: 2.0
+    C: 10.0
+    D: 60.0
+  A_max_period_s: 1.0
+  dashboard_only_visible: true
+units: {distance: mi, speed: mph, volume: gal, temp: F, pressure: psi, economy: mpg}
+odometer:
+  max_hold_s: 2.0
+  gap_threshold_s: 5.0
+  min_integrate_kph: 0.5
+fuel:
+  method: auto
+  apply_fuel_trims: false
+  volumetric_efficiency_pct: 80
+  below_speed_show_rate_kph: 5
+trips:
+  start_when: {rpm_gt: 300}
+  end_when: {rpm_eq_0_for_s: 120, or_disconnect_for_s: 300}
+anomalies:
+  enabled: true
+  coolant: {baseline_window_trips: 10, over_baseline_c: 8, sustained_s: 120, rise_c_per_min: 1.5}
+  fuel_trim: {abs_pct: 10, sustained_s: 120}
+  voltage_running_low_v: 13.0
+manual:
+  semantic_search: false
+safety:
+  allow_clear_dtc: false
+  refuse_clear_if_moving: true
+capture:
+  auto_record_trips: false
